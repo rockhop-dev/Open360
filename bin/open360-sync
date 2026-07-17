@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+GVFS_ROOT="/run/user/$(id -u)/gvfs"
+CAMERA_PATTERN="$GVFS_ROOT/mtp:host=Samsung_SAMSUNG_Tizen_*"
+
+find_camera() {
+local candidate
+
+shopt -s nullglob
+
+for candidate in $CAMERA_PATTERN; do
+if [[ -d "$candidate/Card/DCIM/100PHOTO" ]]; then
+printf '%s\n' "$candidate"
+return 0
+fi
+done
+
+return 1
+}
+
+main() {
+local camera_root
+local media_dir
+local photo_count
+local video_count
+
+if ! camera_root="$(find_camera)"; then
+echo "Open360: no mounted Samsung Gear 360 found."
+echo
+echo "Connect and mount the camera, then try again."
+exit 1
+fi
+
+media_dir="$camera_root/Card/DCIM/100PHOTO"
+
+photo_count="$(
+            find "$media_dir" -maxdepth 1 -type f \
+                    \( -iname '*.jpg' -o -iname '*.jpeg' \) \
+                    -printf '.' | wc -c
+        )"
+
+video_count="$(
+            find "$media_dir" -maxdepth 1 -type f \
+                    -iname '*.mp4' \
+                    -printf '.' | wc -c
+        )"
+
+echo "Open360: Gear 360 detected"
+echo
+echo "Camera: $camera_root"
+echo "Media:  $media_dir"
+echo
+echo "Photos: $photo_count"
+echo "Videos: $video_count"
+echo
+echo "Files:"
+echo
+
+find "$media_dir" -maxdepth 1 -type f \
+        \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.mp4' \) \
+        -printf '%TY-%Tm-%Td %TH:%TM  %10s bytes  %f\n' \
+        | sort
+}
+
+main "$@"
