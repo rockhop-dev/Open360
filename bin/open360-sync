@@ -1,67 +1,206 @@
 #!/usr/bin/env bash
 
-set -euo pipefail
+set -uo pipefail
+
+OPEN360_ROOT="${OPEN360_ROOT:-$HOME/Projects/Open360}"
+ORIGINALS_DIR="$OPEN360_ROOT/originals"
+LOG_DIR="$OPEN360_ROOT/logs"
+MANIFEST="$OPEN360_ROOT/imported-files.tsv"
 
 GVFS_ROOT="/run/user/$(id -u)/gvfs"
 CAMERA_PATTERN="$GVFS_ROOT/mtp:host=Samsung_SAMSUNG_Tizen_*"
 
+mkdir -p "$ORIGINALS_DIR" "$LOG_DIR"
+
+RUN_TIMESTAMP="$(date '+%Y-%m-%d_%H-%M-%S')"
+LOG_FILE="$LOG_DIR/$RUN_TIMESTAMP.log"
+
+imported=0
+skipped=0
+errors=0
+found=0
+
+log() {
+    printf '%s\n' "$*" | tee -a "$LOG_FILE"
+}
+
 find_camera() {
-local candidate
+    local candidate
 
-shopt -s nullglob
+    shopt -s nullglob
 
-for candidate in $CAMERA_PATTERN; do
-if [[ -d "$candidate/Card/DCIM/100PHOTO" ]]; then
-printf '%s\n' "$candidate"
-return 0
-fi
-done
+    for candidate in $CAMERA_PATTERN; do
+        if [[ -d "$candidate/Card/DCIM/100PHOTO" ]]; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    done
 
-return 1
+    return 1
+}
+
+hash_file() {
+    sha256sum -- "$1" | awk '{print $1}'
+}
+
+hash_is_imported() {
+    local wanted_hash="$1"
+
+    [[ -f "$MANIFEST" ]] || return 1
+
+    awk -F '\t' -v wanted="$wanted_hash" '
+        $1 == wanted {
+            found = 1
+            exit
+        }
+        END {
+            exit !found
+        }
+    ' "$MANIFEST"
+}
+
+unique_destination() {
+    local directory="$1"
+    local filename="$2"
+    local stem extension candidate counter
+
+    if [[ "$filename" == *.* ]]; then
+        stem="${filename%.*}"
+        extension=".${filename##*.}"
+    else
+        stem="$filename"
+        extension=""
+    fi
+
+    candidate="$directory/$filename"
+    counter=2
+
+    while [[ -e "$candidate" || -e "$candidate.part" ]]; do
+        candidate="$directory/${stem}_$counter${extension}"
+        ((counter++))
+    done
+
+    printf '%s\n' "$candidate"
+}
+
+import_file() {
+    local source="$1"
+    local filename
+    local source_hash
+    local copied_hash
+    local capture_date
+    local destination_dir
+    local destination
+    local temporary
+
+    filename="$(basename "$source")"
+
+    log "Hashing: $filename"
+
+    if ! source_hash="$(hash_file "$source")"; then
+        log "ERROR: Could not hash source file: $filename"
+        ((errors++))
+        return
+    fi
+
+    if hash_is_imported "$source_hash"; then
+        log "SKIP: Already imported: $filename"
+        ((skipped++))
+        return
+    fi
+
+    capture_date="$(date -r "$source" '+%Y-%m-%d' 2>/dev/null || date '+%Y-%m-%d')"
+    destination_dir="$ORIGINALS_DIR/$capture_date"
+
+    mkdir -p "$destination_dir"
+
+    destination="$(unique_destination "$destination_dir" "$filename")"
+    temporary="$destination.part"
+
+    log "Copying: $filename"
+
+    if ! cp -- "$source" "$temporary"; then
+        log "ERROR: Copy failed: $filename"
+        rm -f -- "$temporary"
+        ((errors++))
+        return
+    fi
+
+    if ! copied_hash="$(hash_file "$temporary")"; then
+        log "ERROR: Could not verify copied file: $filename"
+        rm -f -- "$temporary"
+        ((errors++))
+        return
+    fi
+
+    if [[ "$source_hash" != "$copied_hash" ]]; then
+        log "ERROR: Verification failed: $filename"
+        rm -f -- "$temporary"
+        ((errors++))
+        return
+    fi
+
+    if ! mv -- "$temporary" "$destination"; then
+        log "ERROR: Could not finalise copied file: $filename"
+        rm -f -- "$temporary"
+        ((errors++))
+        return
+    fi
+
+    touch -r "$source" "$destination" 2>/dev/null || true
+
+    printf '%s\t%s\t%s\t%s\n' \
+        "$source_hash" \
+        "$(date --iso-8601=seconds)" \
+        "$filename" \
+        "$destination" >> "$MANIFEST"
+
+    log "PASS: $(basename "$destination")"
+    ((imported++))
 }
 
 main() {
-local camera_root
-local media_dir
-local photo_count
-local video_count
+    local camera_root
+    local media_dir
 
-if ! camera_root="$(find_camera)"; then
-echo "Open360: no mounted Samsung Gear 360 found."
-echo
-echo "Connect and mount the camera, then try again."
-exit 1
-fi
+    log "Open360 import started: $(date --iso-8601=seconds)"
+    log ""
 
-media_dir="$camera_root/Card/DCIM/100PHOTO"
+    if ! camera_root="$(find_camera)"; then
+        log "ERROR: No mounted Samsung Gear 360 found."
+        log ""
+        log "Mount the camera and try again."
+        exit 1
+    fi
 
-photo_count="$(
-            find "$media_dir" -maxdepth 1 -type f \
-                    \( -iname '*.jpg' -o -iname '*.jpeg' \) \
-                    -printf '.' | wc -c
-        )"
+    media_dir="$camera_root/Card/DCIM/100PHOTO"
 
-video_count="$(
-            find "$media_dir" -maxdepth 1 -type f \
-                    -iname '*.mp4' \
-                    -printf '.' | wc -c
-        )"
+    log "Camera detected"
+    log "Source: $media_dir"
+    log ""
 
-echo "Open360: Gear 360 detected"
-echo
-echo "Camera: $camera_root"
-echo "Media:  $media_dir"
-echo
-echo "Photos: $photo_count"
-echo "Videos: $video_count"
-echo
-echo "Files:"
-echo
+    while IFS= read -r -d '' source; do
+        ((found++))
+        import_file "$source"
+    done < <(
+        find "$media_dir" -maxdepth 1 -type f \
+            \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.mp4' \) \
+            -print0
+    )
 
-find "$media_dir" -maxdepth 1 -type f \
-        \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.mp4' \) \
-        -printf '%TY-%Tm-%Td %TH:%TM  %10s bytes  %f\n' \
-        | sort
+    log ""
+    log "Import complete"
+    log ""
+    log "Found:    $found"
+    log "Imported: $imported"
+    log "Skipped:  $skipped"
+    log "Errors:   $errors"
+    log ""
+    log "Log: $LOG_FILE"
+
+    if (( errors > 0 )); then
+        exit 2
+    fi
 }
 
 main "$@"
