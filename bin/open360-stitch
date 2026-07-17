@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+OPEN360_ROOT="${OPEN360_ROOT:-$HOME/Projects/Open360}"
+
+STITCHER="$OPEN360_ROOT/vendor/gear360pano/gear360pano.sh"
+TEMPLATE="$OPEN360_ROOT/vendor/gear360pano/gear360sm-r210.pto"
+PANORAMAS_DIR="$OPEN360_ROOT/panoramas"
+
+usage() {
+    echo "Usage: $(basename "$0") IMAGE.JPG"
+}
+
+die() {
+    echo "Open360 stitch: $*" >&2
+    exit 1
+}
+
+if [[ $# -ne 1 ]]; then
+    usage
+    exit 1
+fi
+
+input="$(readlink -f -- "$1")"
+
+[[ -f "$input" ]] ||
+    die "input file not found: $1"
+
+[[ -x "$STITCHER" ]] ||
+    die "stitcher not found or not executable: $STITCHER"
+
+[[ -f "$TEMPLATE" ]] ||
+    die "SM-R210 template not found: $TEMPLATE"
+
+case "${input,,}" in
+    *.jpg|*.jpeg)
+        ;;
+    *)
+        die "only JPEG photographs are currently supported"
+        ;;
+esac
+
+capture_date="$(basename "$(dirname "$input")")"
+
+if [[ ! "$capture_date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+    capture_date="$(date -r "$input" '+%Y-%m-%d')"
+fi
+
+output_dir="$PANORAMAS_DIR/$capture_date"
+filename="$(basename "$input")"
+stem="${filename%.*}"
+output="$output_dir/${stem}_pano.jpg"
+
+mkdir -p "$output_dir"
+
+if [[ -s "$output" ]]; then
+    echo "Open360 stitch: already exists"
+    echo "$output"
+    exit 0
+fi
+
+echo "Open360 stitch: processing $filename"
+
+"$STITCHER" \
+    -n \
+    -o "$output_dir" \
+    "$input" \
+    "$TEMPLATE"
+
+[[ -s "$output" ]] ||
+    die "stitcher completed but output was not created"
+
+echo
+echo "Open360 stitch: complete"
+echo "$output"
