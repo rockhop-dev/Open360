@@ -3,6 +3,7 @@
 set -uo pipefail
 
 OPEN360_ROOT="${OPEN360_ROOT:-$HOME/Projects/Open360}"
+
 ORIGINALS_DIR="$OPEN360_ROOT/originals"
 LOG_DIR="$OPEN360_ROOT/logs"
 MANIFEST="$OPEN360_ROOT/imported-files.tsv"
@@ -12,13 +13,13 @@ CAMERA_PATTERN="$GVFS_ROOT/mtp:host=Samsung_SAMSUNG_Tizen_*"
 
 FULL_SCAN="no"
 
+found=0
 imported=0
 skipped=0
 fast_skipped=0
 hash_skipped=0
-errors=0
-found=0
 hashed=0
+errors=0
 
 usage() {
     cat <<USAGE
@@ -27,10 +28,15 @@ Usage: $(basename "$0") [options]
 Import and verify media from a mounted Samsung Gear 360.
 
 Options:
-  --full-scan    Hash every camera file instead of using metadata
-                 to skip files already imported
+  --full-scan    Hash every camera file instead of using the fast
+                 filename, size and timestamp comparison
   -h, --help     Show this help
 USAGE
+}
+
+die() {
+    printf 'Open360 import: %s\n' "$*" >&2
+    exit 1
 }
 
 parse_arguments() {
@@ -47,9 +53,7 @@ parse_arguments() {
                 ;;
 
             *)
-                printf 'Open360 import: unknown option: %s\n' "$1" >&2
-                usage >&2
-                exit 1
+                die "unknown option: $1"
                 ;;
         esac
     done
@@ -83,11 +87,11 @@ hash_file() {
     sha256sum -- "$1" | awk '{print $1}'
 }
 
-read_size() {
+file_size() {
     stat -c '%s' -- "$1" 2>/dev/null
 }
 
-read_mtime() {
+file_mtime() {
     stat -c '%Y' -- "$1" 2>/dev/null
 }
 
@@ -147,14 +151,14 @@ metadata_is_imported() {
         [[ "$recorded_name" == "$wanted_name" ]] || continue
         [[ -s "$destination" ]] || continue
 
-        # Older manifest entries have four fields. Derive the missing
-        # size and timestamp from the verified local destination.
+        # Older manifest rows contain only four fields. For those rows,
+        # derive the missing metadata from the verified local copy.
         if [[ -z "$recorded_size" ]]; then
-            recorded_size="$(read_size "$destination")"
+            recorded_size="$(file_size "$destination")"
         fi
 
         if [[ -z "$recorded_mtime" ]]; then
-            recorded_mtime="$(read_mtime "$destination")"
+            recorded_mtime="$(file_mtime "$destination")"
         fi
 
         if [[ "$recorded_size" == "$wanted_size" &&
@@ -173,7 +177,7 @@ unique_destination() {
     local stem
     local extension
     local candidate
-    local counter
+    local counter=2
 
     if [[ "$filename" == *.* ]]; then
         stem="${filename%.*}"
@@ -184,7 +188,6 @@ unique_destination() {
     fi
 
     candidate="$directory/$filename"
-    counter=2
 
     while [[ -e "$candidate" || -e "$candidate.part" ]]; do
         candidate="$directory/${stem}_$counter${extension}"
@@ -206,13 +209,10 @@ import_file() {
     local destination_dir
     local destination
     local temporary
-    local final_size
-    local final_mtime
 
     filename="$(basename "$source")"
-
-    source_size="$(read_size "$source")"
-    source_mtime="$(read_mtime "$source")"
+    source_size="$(file_size "$source")"
+    source_mtime="$(file_mtime "$source")"
 
     if [[ "$FULL_SCAN" != "yes" ]] &&
        metadata_is_imported "$filename" "$source_size" "$source_mtime"
@@ -260,7 +260,7 @@ import_file() {
     fi
 
     if ! copied_hash="$(hash_file "$temporary")"; then
-        log "ERROR: Could not verify copied file: $filename"
+        log "ERROR: Could not hash copied file: $filename"
         rm -f -- "$temporary"
         errors=$((errors + 1))
         return
@@ -280,20 +280,15 @@ import_file() {
         return
     fi
 
-    # Preserve the camera's modification timestamp. This also allows
-    # future runs to use the fast metadata comparison.
     touch -r "$source" "$destination" 2>/dev/null || true
-
-    final_size="$(read_size "$destination")"
-    final_mtime="$(read_mtime "$destination")"
 
     printf '%s\t%s\t%s\t%s\t%s\t%s\n' \
         "$source_hash" \
         "$(date --iso-8601=seconds)" \
         "$filename" \
         "$destination" \
-        "$final_size" \
-        "$final_mtime" >> "$MANIFEST"
+        "$source_size" \
+        "$source_mtime" >> "$MANIFEST"
 
     log "PASS: $(basename "$destination")"
     imported=$((imported + 1))
@@ -303,17 +298,18 @@ main() {
     local camera_root
     local media_dir
     local source
+    local scan_mode
 
     parse_arguments "$@"
 
+    if [[ "$FULL_SCAN" == "yes" ]]; then
+        scan_mode="full hash scan"
+    else
+        scan_mode="fast metadata scan"
+    fi
+
     log "Open360 import started: $(date --iso-8601=seconds)"
-    log "Scan mode: $(
-        if [[ "$FULL_SCAN" == "yes" ]]; then
-            echo "full hash scan"
-        else
-            echo "fast metadata scan"
-        fi
-    )"
+    log "Scan mode: $scan_mode"
     log ""
 
     if ! camera_root="$(find_camera)"; then

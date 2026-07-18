@@ -205,3 +205,46 @@ ignored by Git.
 
 Git should track source code, configuration and documentation, not
 large personal media files or reproducible output.
+
+---
+
+## Target a portable architecture
+
+### Decision
+
+Open360's long-term goal is a cross-platform application.
+
+Core importing, verification, stitching, metadata and gallery behaviour
+should remain independent of the operating system.
+
+Camera discovery and media transfer should be implemented through
+platform-specific providers.
+
+### Current implementation
+
+The first working provider uses GIO and GVFS on Linux.
+
+This provider is a proven reference implementation, not the permanent
+definition of how Open360 must access a camera.
+
+### Intended providers
+
+- Linux GIO/GVFS
+- Linux direct libmtp
+- Windows Portable Devices
+- macOS ImageCaptureCore
+- ordinary filesystem or SD-card folders
+- possible future Wi-Fi camera access
+
+### Reason
+
+Completing and testing one real implementation first establishes the
+behaviour that future portable implementations must preserve.
+
+Prematurely designing every platform backend before the workflow was
+known would have added abstraction without evidence.
+
+### Consequence
+
+New core features should avoid unnecessary assumptions about Linux
+paths, commands or desktop services.
