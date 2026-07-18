@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+
+set -uo pipefail
+
+GVFS_ROOT="/run/user/$(id -u)/gvfs"
+CAMERA_PATTERN="$GVFS_ROOT/mtp:host=Samsung_SAMSUNG_Tizen_*"
+USB_ID="04e8:6860"
+
+find_mounted_camera() {
+    local candidate
+
+    shopt -s nullglob
+
+    for candidate in $CAMERA_PATTERN; do
+        if [[ -d "$candidate/Card/DCIM/100PHOTO" ]]; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    done
+
+    return 1
+}
+
+find_camera_uri() {
+    gio mount -li 2>/dev/null |
+        sed -n \
+            's/^[[:space:]]*activation_root=\(mtp:\/\/Samsung_SAMSUNG_Tizen_[^[:space:]]*\).*$/\1/p' |
+        head -n 1
+}
+
+describe_usb_owner() {
+    local usb_line
+    local bus
+    local device_number
+    local device_path
+    local owner
+
+    command -v lsusb >/dev/null 2>&1 || return 0
+    command -v lsof >/dev/null 2>&1 || return 0
+
+    usb_line="$(lsusb -d "$USB_ID" 2>/dev/null | head -n 1)"
+
+    [[ -n "$usb_line" ]] || return 0
+
+    bus="$(awk '{print $2}' <<< "$usb_line")"
+    device_number="$(
+        awk '{
+            gsub(":", "", $4)
+            print $4
+        }' <<< "$usb_line"
+    )"
+
+    device_path="/dev/bus/usb/$bus/$device_number"
+
+    [[ -e "$device_path" ]] || return 0
+
+    owner="$(
+        lsof "$device_path" 2>/dev/null |
+            awk 'NR == 2 { print $1 }'
+    )"
+
+    if [[ "$owner" == "kiod6" ]]; then
+        echo
+        echo "KDE currently owns the camera through kiod6."
+        echo
+        echo "Close any Dolphin window showing the camera, then run:"
+        echo
+        echo "    pkill kiod6"
+        echo
+        echo "Afterward, run Open360 again."
+    elif [[ -n "$owner" ]]; then
+        echo
+        echo "The camera is currently being used by: $owner"
+        echo "Close that application and try again."
+    fi
+}
+
+main() {
+    local camera_root
+    local camera_uri
+    local mount_output
+    local mount_status
+
+    if camera_root="$(find_mounted_camera)"; then
+        echo "Open360: camera already mounted"
+        echo "$camera_root"
+        exit 0
+    fi
+
+    camera_uri="$(find_camera_uri)"
+
+    if [[ -z "$camera_uri" ]]; then
+        echo "Open360: Gear 360 MTP volume not detected." >&2
+        echo "Check that the camera is connected, powered on, and visible in lsusb." >&2
+        exit 1
+    fi
+
+    echo "Open360: mounting Gear 360"
+
+    mount_output="$(gio mount "$camera_uri" 2>&1)"
+    mount_status=$?
+
+    if (( mount_status != 0 )); then
+        echo "Open360: unable to mount the camera." >&2
+        echo "$mount_output" >&2
+
+        describe_usb_owner >&2
+        exit 1
+    fi
+
+    if camera_root="$(find_mounted_camera)"; then
+        echo "Open360: camera mounted"
+        echo "$camera_root"
+        exit 0
+    fi
+
+    echo "Open360: mount command succeeded, but camera storage was not found." >&2
+    exit 1
+}
+
+main "$@"

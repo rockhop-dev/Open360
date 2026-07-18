@@ -1,0 +1,190 @@
+#!/usr/bin/env bash
+
+set -uo pipefail
+
+OPEN360_ROOT="${OPEN360_ROOT:-$HOME/Projects/Open360}"
+
+MOUNT_COMMAND="$OPEN360_ROOT/bin/open360-mount"
+SYNC_COMMAND="$OPEN360_ROOT/bin/open360-sync"
+STITCH_COMMAND="$OPEN360_ROOT/bin/open360-stitch"
+
+ORIGINALS_DIR="$OPEN360_ROOT/originals"
+PANORAMAS_DIR="$OPEN360_ROOT/panoramas"
+LOG_DIR="$OPEN360_ROOT/logs"
+
+STITCH_ONLY="no"
+MAX_STITCH=0
+
+usage() {
+    cat <<USAGE
+Usage: $(basename "$0") [options]
+
+Import media from the mounted Gear 360, then stitch any
+photographs that do not yet have a panorama.
+
+Options:
+  --stitch-only   Skip camera import and process existing originals
+  --max N         Stitch at most N photographs during this run
+  -h, --help      Show this help
+USAGE
+}
+
+die() {
+    printf 'Open360: %s\n' "$*" >&2
+    exit 1
+}
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --stitch-only)
+            STITCH_ONLY="yes"
+            shift
+            ;;
+
+        --max)
+            [[ $# -ge 2 ]] ||
+                die "--max requires a number"
+
+            [[ "$2" =~ ^[0-9]+$ ]] ||
+                die "--max must be a non-negative integer"
+
+            MAX_STITCH="$2"
+            shift 2
+            ;;
+
+        -h|--help)
+            usage
+            exit 0
+            ;;
+
+        *)
+            die "unknown option: $1"
+            ;;
+    esac
+done
+
+[[ -x "$MOUNT_COMMAND" ]] ||
+    die "mount command is missing or not executable: $MOUNT_COMMAND"
+
+[[ -x "$SYNC_COMMAND" ]] ||
+    die "sync command is missing or not executable: $SYNC_COMMAND"
+
+[[ -x "$STITCH_COMMAND" ]] ||
+    die "stitch command is missing or not executable: $STITCH_COMMAND"
+
+mkdir -p "$ORIGINALS_DIR" "$PANORAMAS_DIR" "$LOG_DIR"
+
+RUN_TIMESTAMP="$(date '+%Y-%m-%d_%H-%M-%S')"
+LOG_FILE="$LOG_DIR/pipeline_$RUN_TIMESTAMP.log"
+
+log() {
+    printf '%s\n' "$*" | tee -a "$LOG_FILE"
+}
+
+photos_found=0
+already_stitched=0
+attempted=0
+stitched=0
+stitch_errors=0
+limit_reached="no"
+
+log "Open360 pipeline started: $(date --iso-8601=seconds)"
+log ""
+
+if [[ "$STITCH_ONLY" != "yes" ]]; then
+    log "=== Camera ==="
+
+    "$MOUNT_COMMAND" 2>&1 | tee -a "$LOG_FILE"
+    mount_status=${PIPESTATUS[0]}
+
+    if (( mount_status != 0 )); then
+        log ""
+        log "ERROR: Camera mount stage failed with status $mount_status"
+        log "Pipeline log: $LOG_FILE"
+        exit "$mount_status"
+    fi
+
+    log ""
+    log "=== Import ==="
+
+    "$SYNC_COMMAND" 2>&1 | tee -a "$LOG_FILE"
+    sync_status=${PIPESTATUS[0]}
+
+    if (( sync_status != 0 )); then
+        log ""
+        log "ERROR: Import stage failed with status $sync_status"
+        log "Pipeline log: $LOG_FILE"
+        exit "$sync_status"
+    fi
+
+    log ""
+else
+    log "Import skipped: stitch-only mode"
+    log ""
+fi
+
+log "=== Stitching ==="
+
+while IFS= read -r -d '' input; do
+    ((photos_found++))
+
+    filename="$(basename "$input")"
+    stem="${filename%.*}"
+    capture_date="$(basename "$(dirname "$input")")"
+
+    if [[ ! "$capture_date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+        capture_date="$(date -r "$input" '+%Y-%m-%d')"
+    fi
+
+    output="$PANORAMAS_DIR/$capture_date/${stem}_pano.jpg"
+
+    if [[ -s "$output" ]]; then
+        ((already_stitched++))
+        continue
+    fi
+
+    if (( MAX_STITCH > 0 && attempted >= MAX_STITCH )); then
+        limit_reached="yes"
+        break
+    fi
+
+    ((attempted++))
+
+    log ""
+    log "Stitching: $filename"
+
+    "$STITCH_COMMAND" "$input" 2>&1 | tee -a "$LOG_FILE"
+    stitch_status=${PIPESTATUS[0]}
+
+    if (( stitch_status == 0 )); then
+        ((stitched++))
+    else
+        ((stitch_errors++))
+        log "ERROR: Stitching failed for $filename"
+    fi
+
+done < <(
+    find "$ORIGINALS_DIR" -type f \
+        \( -iname '*.jpg' -o -iname '*.jpeg' \) \
+        -print0 |
+        sort -z
+)
+
+log ""
+log "=== Pipeline summary ==="
+log "Photos found:       $photos_found"
+log "Already stitched:   $already_stitched"
+log "Stitch attempts:    $attempted"
+log "Stitched this run:  $stitched"
+log "Stitch errors:      $stitch_errors"
+
+if [[ "$limit_reached" == "yes" ]]; then
+    log "Stitch limit reached; remaining photographs are deferred."
+fi
+
+log ""
+log "Pipeline log: $LOG_FILE"
+
+if (( stitch_errors > 0 )); then
+    exit 2
+fi
