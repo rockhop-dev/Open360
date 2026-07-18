@@ -10,15 +10,55 @@ MANIFEST="$OPEN360_ROOT/imported-files.tsv"
 GVFS_ROOT="/run/user/$(id -u)/gvfs"
 CAMERA_PATTERN="$GVFS_ROOT/mtp:host=Samsung_SAMSUNG_Tizen_*"
 
+FULL_SCAN="no"
+
+imported=0
+skipped=0
+fast_skipped=0
+hash_skipped=0
+errors=0
+found=0
+hashed=0
+
+usage() {
+    cat <<USAGE
+Usage: $(basename "$0") [options]
+
+Import and verify media from a mounted Samsung Gear 360.
+
+Options:
+  --full-scan    Hash every camera file instead of using metadata
+                 to skip files already imported
+  -h, --help     Show this help
+USAGE
+}
+
+parse_arguments() {
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --full-scan)
+                FULL_SCAN="yes"
+                shift
+                ;;
+
+            -h|--help)
+                usage
+                exit 0
+                ;;
+
+            *)
+                printf 'Open360 import: unknown option: %s\n' "$1" >&2
+                usage >&2
+                exit 1
+                ;;
+        esac
+    done
+}
+
 mkdir -p "$ORIGINALS_DIR" "$LOG_DIR"
 
 RUN_TIMESTAMP="$(date '+%Y-%m-%d_%H-%M-%S')"
 LOG_FILE="$LOG_DIR/$RUN_TIMESTAMP.log"
-
-imported=0
-skipped=0
-errors=0
-found=0
 
 log() {
     printf '%s\n' "$*" | tee -a "$LOG_FILE"
@@ -43,26 +83,97 @@ hash_file() {
     sha256sum -- "$1" | awk '{print $1}'
 }
 
+read_size() {
+    stat -c '%s' -- "$1" 2>/dev/null
+}
+
+read_mtime() {
+    stat -c '%Y' -- "$1" 2>/dev/null
+}
+
 hash_is_imported() {
     local wanted_hash="$1"
 
+    local recorded_hash
+    local imported_at
+    local recorded_name
+    local destination
+    local recorded_size
+    local recorded_mtime
+
     [[ -f "$MANIFEST" ]] || return 1
 
-    awk -F '\t' -v wanted="$wanted_hash" '
-        $1 == wanted {
-            found = 1
-            exit
-        }
-        END {
-            exit !found
-        }
-    ' "$MANIFEST"
+    while IFS=$'\t' read -r \
+        recorded_hash \
+        imported_at \
+        recorded_name \
+        destination \
+        recorded_size \
+        recorded_mtime
+    do
+        [[ "$recorded_hash" == "$wanted_hash" ]] || continue
+        [[ -s "$destination" ]] || continue
+
+        return 0
+    done < "$MANIFEST"
+
+    return 1
+}
+
+metadata_is_imported() {
+    local wanted_name="$1"
+    local wanted_size="$2"
+    local wanted_mtime="$3"
+
+    local recorded_hash
+    local imported_at
+    local recorded_name
+    local destination
+    local recorded_size
+    local recorded_mtime
+
+    [[ -f "$MANIFEST" ]] || return 1
+    [[ -n "$wanted_size" ]] || return 1
+    [[ -n "$wanted_mtime" ]] || return 1
+
+    while IFS=$'\t' read -r \
+        recorded_hash \
+        imported_at \
+        recorded_name \
+        destination \
+        recorded_size \
+        recorded_mtime
+    do
+        [[ "$recorded_name" == "$wanted_name" ]] || continue
+        [[ -s "$destination" ]] || continue
+
+        # Older manifest entries have four fields. Derive the missing
+        # size and timestamp from the verified local destination.
+        if [[ -z "$recorded_size" ]]; then
+            recorded_size="$(read_size "$destination")"
+        fi
+
+        if [[ -z "$recorded_mtime" ]]; then
+            recorded_mtime="$(read_mtime "$destination")"
+        fi
+
+        if [[ "$recorded_size" == "$wanted_size" &&
+              "$recorded_mtime" == "$wanted_mtime" ]]; then
+            return 0
+        fi
+    done < "$MANIFEST"
+
+    return 1
 }
 
 unique_destination() {
     local directory="$1"
     local filename="$2"
-    local stem extension candidate counter
+
+    local stem
+    local extension
+    local candidate
+    local counter
 
     if [[ "$filename" == *.* ]]; then
         stem="${filename%.*}"
@@ -77,7 +188,7 @@ unique_destination() {
 
     while [[ -e "$candidate" || -e "$candidate.part" ]]; do
         candidate="$directory/${stem}_$counter${extension}"
-        ((counter++))
+        counter=$((counter + 1))
     done
 
     printf '%s\n' "$candidate"
@@ -85,33 +196,55 @@ unique_destination() {
 
 import_file() {
     local source="$1"
+
     local filename
+    local source_size
+    local source_mtime
     local source_hash
     local copied_hash
     local capture_date
     local destination_dir
     local destination
     local temporary
+    local final_size
+    local final_mtime
 
     filename="$(basename "$source")"
 
+    source_size="$(read_size "$source")"
+    source_mtime="$(read_mtime "$source")"
+
+    if [[ "$FULL_SCAN" != "yes" ]] &&
+       metadata_is_imported "$filename" "$source_size" "$source_mtime"
+    then
+        log "FAST-SKIP: Already imported: $filename"
+        skipped=$((skipped + 1))
+        fast_skipped=$((fast_skipped + 1))
+        return
+    fi
+
     log "Hashing: $filename"
+    hashed=$((hashed + 1))
 
     if ! source_hash="$(hash_file "$source")"; then
         log "ERROR: Could not hash source file: $filename"
-        ((errors++))
+        errors=$((errors + 1))
         return
     fi
 
     if hash_is_imported "$source_hash"; then
-        log "SKIP: Already imported: $filename"
-        ((skipped++))
+        log "HASH-SKIP: Matching content already imported: $filename"
+        skipped=$((skipped + 1))
+        hash_skipped=$((hash_skipped + 1))
         return
     fi
 
-    capture_date="$(date -r "$source" '+%Y-%m-%d' 2>/dev/null || date '+%Y-%m-%d')"
-    destination_dir="$ORIGINALS_DIR/$capture_date"
+    capture_date="$(
+        date -r "$source" '+%Y-%m-%d' 2>/dev/null ||
+        date '+%Y-%m-%d'
+    )"
 
+    destination_dir="$ORIGINALS_DIR/$capture_date"
     mkdir -p "$destination_dir"
 
     destination="$(unique_destination "$destination_dir" "$filename")"
@@ -122,48 +255,65 @@ import_file() {
     if ! cp -- "$source" "$temporary"; then
         log "ERROR: Copy failed: $filename"
         rm -f -- "$temporary"
-        ((errors++))
+        errors=$((errors + 1))
         return
     fi
 
     if ! copied_hash="$(hash_file "$temporary")"; then
         log "ERROR: Could not verify copied file: $filename"
         rm -f -- "$temporary"
-        ((errors++))
+        errors=$((errors + 1))
         return
     fi
 
     if [[ "$source_hash" != "$copied_hash" ]]; then
         log "ERROR: Verification failed: $filename"
         rm -f -- "$temporary"
-        ((errors++))
+        errors=$((errors + 1))
         return
     fi
 
     if ! mv -- "$temporary" "$destination"; then
         log "ERROR: Could not finalise copied file: $filename"
         rm -f -- "$temporary"
-        ((errors++))
+        errors=$((errors + 1))
         return
     fi
 
+    # Preserve the camera's modification timestamp. This also allows
+    # future runs to use the fast metadata comparison.
     touch -r "$source" "$destination" 2>/dev/null || true
 
-    printf '%s\t%s\t%s\t%s\n' \
+    final_size="$(read_size "$destination")"
+    final_mtime="$(read_mtime "$destination")"
+
+    printf '%s\t%s\t%s\t%s\t%s\t%s\n' \
         "$source_hash" \
         "$(date --iso-8601=seconds)" \
         "$filename" \
-        "$destination" >> "$MANIFEST"
+        "$destination" \
+        "$final_size" \
+        "$final_mtime" >> "$MANIFEST"
 
     log "PASS: $(basename "$destination")"
-    ((imported++))
+    imported=$((imported + 1))
 }
 
 main() {
     local camera_root
     local media_dir
+    local source
+
+    parse_arguments "$@"
 
     log "Open360 import started: $(date --iso-8601=seconds)"
+    log "Scan mode: $(
+        if [[ "$FULL_SCAN" == "yes" ]]; then
+            echo "full hash scan"
+        else
+            echo "fast metadata scan"
+        fi
+    )"
     log ""
 
     if ! camera_root="$(find_camera)"; then
@@ -180,21 +330,25 @@ main() {
     log ""
 
     while IFS= read -r -d '' source; do
-        ((found++))
+        found=$((found + 1))
         import_file "$source"
     done < <(
         find "$media_dir" -maxdepth 1 -type f \
             \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.mp4' \) \
-            -print0
+            -print0 |
+        sort -z
     )
 
     log ""
     log "Import complete"
     log ""
-    log "Found:    $found"
-    log "Imported: $imported"
-    log "Skipped:  $skipped"
-    log "Errors:   $errors"
+    log "Found:          $found"
+    log "Imported:       $imported"
+    log "Skipped:        $skipped"
+    log "Fast-skipped:   $fast_skipped"
+    log "Hash-skipped:   $hash_skipped"
+    log "Files hashed:   $hashed"
+    log "Errors:         $errors"
     log ""
     log "Log: $LOG_FILE"
 
