@@ -1,0 +1,162 @@
+# Open360 Troubleshooting
+
+Start with:
+
+~~~bash
+./bin/open360-status
+~~~
+
+## Camera connected but cannot be mounted
+
+Typical error:
+
+~~~text
+Unable to open MTP device
+~~~
+
+Check which process owns the USB device:
+
+~~~bash
+lsusb | grep '04e8:6860'
+~~~
+
+Use the reported bus and device numbers:
+
+~~~bash
+lsof /dev/bus/usb/BBB/DDD
+~~~
+
+If `kiod6` owns it:
+
+1. close Dolphin windows displaying the camera;
+2. run:
+
+~~~bash
+pkill kiod6
+~~~
+
+3. retry Open360.
+
+KDE normally restarts `kiod6` automatically when it is next needed.
+
+## Camera is visible in `lsusb` but absent from Open360
+
+Check GIO's known volumes:
+
+~~~bash
+gio mount -li
+~~~
+
+The Gear 360 should have an activation root resembling:
+
+~~~text
+mtp://Samsung_SAMSUNG_Tizen_DEVICE_IDENTIFIER/
+~~~
+
+Try the mount helper directly:
+
+~~~bash
+./bin/open360-mount
+~~~
+
+## Import reports every file as skipped
+
+This is normal when all camera files already exist in the import
+manifest.
+
+The importer still hashes the camera files in the current version.
+Reducing unnecessary MTP reads is planned work.
+
+## Panorama is not generated
+
+Run the stitch command directly:
+
+~~~bash
+./bin/open360-stitch originals/YYYY-MM-DD/360_NNNN.JPG
+~~~
+
+Then check:
+
+~~~bash
+./bin/open360-status
+~~~
+
+Required stitching commands include:
+
+~~~text
+nona
+enblend
+exiftool
+~~~
+
+## Gallery page does not load correctly
+
+Do not open `gallery/index.html` directly from the filesystem.
+
+Use:
+
+~~~bash
+./bin/open360-view
+~~~
+
+The gallery should open at:
+
+~~~text
+http://127.0.0.1:8000/gallery/
+~~~
+
+## Port 8000 is already in use
+
+Choose another port:
+
+~~~bash
+./bin/open360-view --port 8001
+~~~
+
+## Panorama exists but is absent from the gallery
+
+Regenerate the file list:
+
+~~~bash
+./bin/open360-gallery
+~~~
+
+Then inspect it:
+
+~~~bash
+head gallery/filelist.txt
+~~~
+
+## Interrupted import
+
+Look for `.part` files:
+
+~~~bash
+find originals -type f -name '*.part'
+~~~
+
+These are incomplete transfers and are not considered successful
+imports.
+
+Review the corresponding file under `logs/` before deleting or retrying
+it.
+
+## Logs
+
+Import logs:
+
+~~~text
+logs/YYYY-MM-DD_HH-MM-SS.log
+~~~
+
+Full pipeline logs:
+
+~~~text
+logs/pipeline_YYYY-MM-DD_HH-MM-SS.log
+~~~
+
+Viewer server log:
+
+~~~text
+logs/viewer.log
+~~~

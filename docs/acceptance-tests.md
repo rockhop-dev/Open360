@@ -1,0 +1,130 @@
+# Open360 Acceptance Tests
+
+## MVP end-to-end acceptance test
+
+Date: 2026-07-18
+
+Status: PASS
+
+### Preconditions
+
+- Open360 camera-to-browser workflow installed
+- Samsung Gear 360 SM-R210 available
+- camera contained one newly captured photograph
+- existing media had already been imported and stitched
+
+### Procedure
+
+1. Capture a new photograph.
+2. Connect the camera by USB.
+3. Run:
+
+~~~bash
+./bin/open360
+~~~
+
+4. Run:
+
+~~~bash
+./bin/open360-view
+~~~
+
+### Expected result
+
+The new photograph should be:
+
+1. detected on the camera;
+2. copied to the originals archive;
+3. verified using SHA-256;
+4. placed under its capture-date directory;
+5. stitched into an equirectangular panorama;
+6. added to the gallery file list;
+7. viewable interactively in the browser.
+
+### Observed result
+
+All expected stages completed successfully.
+
+The new photograph was imported, verified, stitched and made viewable in
+the browser gallery.
+
+---
+
+## Repeat-run acceptance test
+
+Status: PASS
+
+### Procedure
+
+Run the complete pipeline again without adding new camera media:
+
+~~~bash
+./bin/open360
+~~~
+
+### Expected result
+
+- existing camera media is skipped;
+- no duplicate originals are created;
+- completed panoramas are not regenerated;
+- gallery generation succeeds;
+- no errors are reported.
+
+### Observed result
+
+Existing files were skipped, existing panoramas were not regenerated and
+the pipeline completed without errors.
+
+---
+
+## MTP ownership diagnostic test
+
+Status: PASS
+
+### Procedure
+
+Allow KDE's `kiod6` process to claim the camera, then run Open360.
+
+### Expected result
+
+Open360 should identify the ownership conflict and provide a clear
+remedy rather than reporting an unexplained mount failure.
+
+### Observed result
+
+Open360 correctly reported that KDE owned the camera and advised closing
+Dolphin and running:
+
+~~~bash
+pkill kiod6
+~~~
+
+After releasing the device, Open360 mounted the camera and completed
+successfully.
+
+---
+
+## Automatic camera-mount test
+
+Status: PASS
+
+### Procedure
+
+1. Disconnect the camera.
+2. Reconnect it without manually mounting it.
+3. Ensure KDE is not holding the device.
+4. Run:
+
+~~~bash
+./bin/open360
+~~~
+
+### Expected result
+
+Open360 should mount the MTP volume automatically and continue into the
+import stage.
+
+### Observed result
+
+The camera was mounted automatically and the pipeline continued
+successfully.

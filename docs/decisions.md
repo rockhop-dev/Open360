@@ -1,0 +1,207 @@
+# Open360 Decision Record
+
+This file records important technical decisions and the reasoning behind
+them.
+
+## Preserve originals unchanged
+
+### Decision
+
+Imported camera files are treated as immutable originals.
+
+### Reason
+
+Stitching algorithms, metadata handling and output formats may improve
+over time. Keeping the source files untouched allows all generated
+content to be rebuilt safely.
+
+### Consequence
+
+Open360 never edits or deletes an imported original.
+
+---
+
+## Verify imports with SHA-256
+
+### Decision
+
+A newly imported file is hashed before and after copying.
+
+### Reason
+
+MTP transfers can fail or be interrupted. A successful copy command
+does not prove that the resulting file is identical to the camera file.
+
+### Consequence
+
+An imported file is only finalised after both hashes match.
+
+---
+
+## Copy through a temporary `.part` file
+
+### Decision
+
+Files are copied to a temporary name before being renamed into place.
+
+### Reason
+
+A partially copied file should never look like a valid completed import.
+
+### Consequence
+
+Interrupted transfers leave a recognisable temporary file rather than a
+damaged file with its final name.
+
+---
+
+## Keep pipeline stages separate
+
+### Decision
+
+Mounting, importing, stitching, gallery generation and viewing are
+implemented as separate commands.
+
+### Reason
+
+Small components are easier to understand, test and troubleshoot than
+one large script.
+
+### Consequence
+
+The main `open360` command coordinates existing stages rather than
+implementing every operation itself.
+
+---
+
+## Reuse gear360pano
+
+### Decision
+
+Use the existing MIT-licensed `gear360pano` project and its calibrated
+SM-R210 Hugin template.
+
+### Reason
+
+It had already produced good, viewable panoramas during the original
+proof of concept.
+
+Reimplementing dual-fisheye projection would have repeated solved work
+and delayed the usable camera-to-browser workflow.
+
+### Alternatives considered
+
+- FFmpeg `v360`
+- a new Hugin calibration
+- a custom projection and blending implementation
+
+### Revisit when
+
+The current stitcher demonstrates a specific quality, compatibility or
+maintenance limitation.
+
+---
+
+## Vendor the required stitching files
+
+### Decision
+
+Keep the required `gear360pano` script, template and MIT licence inside
+the Open360 repository.
+
+### Reason
+
+This preserves the exact known-good upstream revision and avoids
+depending on a separately installed checkout in the user's home
+directory.
+
+### Consequence
+
+Upstream attribution and licence files must remain included.
+
+---
+
+## Use GIO/GVFS for the first MTP implementation
+
+### Decision
+
+Access the camera through its GVFS mount.
+
+### Reason
+
+GVFS exposes the MTP camera through a filesystem-like path and allowed a
+working importer to be built quickly.
+
+### Known limitation
+
+KDE's KIO subsystem may claim the camera through `kiod6`, preventing
+GVFS from opening it.
+
+### Future possibility
+
+A direct libmtp backend may provide better desktop independence and
+headless operation.
+
+---
+
+## Do not kill `kiod6` silently
+
+### Decision
+
+Open360 diagnoses the KDE conflict but does not automatically terminate
+the process.
+
+### Reason
+
+A program should not unexpectedly kill a user's desktop service or
+interrupt an open file-manager transfer.
+
+### Future possibility
+
+An explicit `--claim-camera` option could request permission before
+releasing the KDE-owned device.
+
+---
+
+## Serve the gallery over HTTP
+
+### Decision
+
+Use a local Python HTTP server rather than opening `index.html` directly.
+
+### Reason
+
+The gallery fetches `filelist.txt`. Browser security restrictions often
+block these requests from a `file://` page.
+
+---
+
+## Avoid a database for now
+
+### Decision
+
+Use a tab-separated import manifest rather than SQLite.
+
+### Reason
+
+The current data model is small and simple. A readable text file is easy
+to inspect, back up and debug.
+
+### Revisit when
+
+Open360 needs richer metadata searches, editing, tagging or substantial
+multi-camera support.
+
+---
+
+## Keep generated media out of Git
+
+### Decision
+
+Original photographs, panoramas, logs and generated gallery indexes are
+ignored by Git.
+
+### Reason
+
+Git should track source code, configuration and documentation, not
+large personal media files or reproducible output.
