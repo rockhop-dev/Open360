@@ -1,38 +1,329 @@
-#!/usr/bin/env bash
+#!/usr/bin/env python3
 
-set -euo pipefail
+from __future__ import annotations
 
-OPEN360_ROOT="${OPEN360_ROOT:-$HOME/Projects/Open360}"
+import json
+import os
+import shutil
+import subprocess
+import sys
+from datetime import datetime
+from pathlib import Path
+from typing import Any
 
-PANORAMAS_DIR="$OPEN360_ROOT/panoramas"
-GALLERY_DIR="$OPEN360_ROOT/gallery"
-FILELIST="$GALLERY_DIR/filelist.txt"
 
-mkdir -p "$PANORAMAS_DIR" "$GALLERY_DIR"
+def project_root() -> Path:
+    configured = os.environ.get("OPEN360_ROOT")
 
-temporary="$(mktemp "$GALLERY_DIR/.filelist.XXXXXX")"
+    if configured:
+        return Path(configured).expanduser().resolve()
 
-clean_up() {
-    rm -f -- "$temporary"
-}
+    return Path(__file__).resolve().parents[1]
 
-trap clean_up EXIT
 
-while IFS= read -r -d '' record; do
-    relative_path="${record#* }"
-    printf 'data/%s\n' "$relative_path"
-done < <(
-    find "$PANORAMAS_DIR" -type f \
-        \( -iname '*_pano.jpg' -o -iname '*_pano.jpeg' \) \
-        -printf '%T@ %P\0' |
-        sort -z -nr
-) > "$temporary"
+ROOT = project_root()
+PANORAMAS_DIR = ROOT / "panoramas"
+GALLERY_DIR = ROOT / "gallery"
+THUMBNAILS_DIR = GALLERY_DIR / "thumbnails"
 
-mv -- "$temporary" "$FILELIST"
-trap - EXIT
+MANIFEST_PATH = GALLERY_DIR / "gallery.json"
+LEGACY_FILELIST_PATH = GALLERY_DIR / "filelist.txt"
 
-count="$(wc -l < "$FILELIST")"
+THUMBNAIL_WIDTH = 480
+THUMBNAIL_HEIGHT = 240
+THUMBNAIL_QUALITY = 82
 
-echo "Open360 gallery updated"
-echo "Panoramas: $count"
-echo "File list: $FILELIST"
+
+def fail(message: str) -> None:
+    print(f"Open360 gallery: {message}", file=sys.stderr)
+    raise SystemExit(1)
+
+
+def require_command(command: str) -> str:
+    path = shutil.which(command)
+
+    if path is None:
+        fail(f"required command not found: {command}")
+
+    return path
+
+
+def find_panoramas() -> list[Path]:
+    if not PANORAMAS_DIR.is_dir():
+        return []
+
+    return sorted(
+        (
+            path
+            for path in PANORAMAS_DIR.rglob("*")
+            if path.is_file()
+            and path.suffix.lower() in {".jpg", ".jpeg"}
+            and path.stem.lower().endswith("_pano")
+        ),
+        key=lambda path: path.as_posix().lower(),
+    )
+
+
+def read_metadata(files: list[Path]) -> dict[Path, dict[str, Any]]:
+    if not files:
+        return {}
+
+    exiftool = require_command("exiftool")
+
+    command = [
+        exiftool,
+        "-json",
+        "-n",
+        "-d",
+        "%Y-%m-%dT%H:%M:%S%z",
+        "-DateTimeOriginal",
+        "-CreateDate",
+        "-FileModifyDate",
+        "-ImageWidth",
+        "-ImageHeight",
+        *[str(path) for path in files],
+    ]
+
+    try:
+        result = subprocess.run(
+            command,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    except subprocess.CalledProcessError as error:
+        if error.stderr:
+            print(error.stderr, file=sys.stderr)
+
+        fail("ExifTool could not read panorama metadata")
+
+    try:
+        records = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        fail("ExifTool returned invalid JSON")
+
+    metadata: dict[Path, dict[str, Any]] = {}
+
+    for record in records:
+        source = record.get("SourceFile")
+
+        if not source:
+            continue
+
+        metadata[Path(source).resolve()] = record
+
+    return metadata
+
+
+def fallback_capture_time(path: Path) -> str:
+    return datetime.fromtimestamp(
+        path.stat().st_mtime
+    ).astimezone().isoformat(timespec="seconds")
+
+
+def capture_time(
+    path: Path,
+    metadata: dict[str, Any],
+) -> str:
+    for field in (
+        "DateTimeOriginal",
+        "CreateDate",
+        "FileModifyDate",
+    ):
+        value = metadata.get(field)
+
+        if value:
+            return str(value)
+
+    return fallback_capture_time(path)
+
+
+def sortable_datetime(value: str, path: Path) -> float:
+    try:
+        return datetime.fromisoformat(value).timestamp()
+    except ValueError:
+        return path.stat().st_mtime
+
+
+def thumbnail_path_for(relative_panorama: Path) -> Path:
+    thumbnail_name = f"{relative_panorama.stem}_thumb.jpg"
+
+    return (
+        THUMBNAILS_DIR
+        / relative_panorama.parent
+        / thumbnail_name
+    )
+
+
+def create_thumbnail(source: Path, destination: Path) -> None:
+    magick = require_command("magick")
+
+    destination.parent.mkdir(parents=True, exist_ok=True)
+
+    temporary = destination.with_name(
+        f".{destination.stem}.part.jpg"
+    )
+
+    temporary.unlink(missing_ok=True)
+
+    command = [
+        magick,
+        str(source),
+        "-auto-orient",
+        "-thumbnail",
+        f"{THUMBNAIL_WIDTH}x{THUMBNAIL_HEIGHT}^",
+        "-gravity",
+        "center",
+        "-extent",
+        f"{THUMBNAIL_WIDTH}x{THUMBNAIL_HEIGHT}",
+        "-strip",
+        "-quality",
+        str(THUMBNAIL_QUALITY),
+        str(temporary),
+    ]
+
+    try:
+        subprocess.run(command, check=True)
+        os.replace(temporary, destination)
+    except subprocess.CalledProcessError:
+        temporary.unlink(missing_ok=True)
+        fail(f"could not create thumbnail for {source.name}")
+
+
+def thumbnail_needs_update(
+    panorama: Path,
+    thumbnail: Path,
+) -> bool:
+    if not thumbnail.is_file():
+        return True
+
+    return thumbnail.stat().st_mtime < panorama.stat().st_mtime
+
+
+def atomic_write_text(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    temporary = path.with_name(f".{path.name}.tmp")
+    temporary.write_text(content, encoding="utf-8")
+
+    os.replace(temporary, path)
+
+
+def build_entry(
+    panorama: Path,
+    metadata: dict[str, Any],
+) -> dict[str, Any]:
+    relative = panorama.relative_to(PANORAMAS_DIR)
+    thumbnail = thumbnail_path_for(relative)
+    captured = capture_time(panorama, metadata)
+
+    identifier = (
+        relative.with_suffix("")
+        .as_posix()
+        .replace("/", "--")
+    )
+
+    return {
+        "id": identifier,
+        "filename": panorama.name,
+        "url": f"data/{relative.as_posix()}",
+        "thumbnail": thumbnail.relative_to(
+            GALLERY_DIR
+        ).as_posix(),
+        "captured": captured,
+        "date": captured[:10],
+        "width": metadata.get("ImageWidth"),
+        "height": metadata.get("ImageHeight"),
+        "sizeBytes": panorama.stat().st_size,
+        "_sortTimestamp": sortable_datetime(
+            captured,
+            panorama,
+        ),
+    }
+
+
+def main() -> int:
+    GALLERY_DIR.mkdir(parents=True, exist_ok=True)
+    THUMBNAILS_DIR.mkdir(parents=True, exist_ok=True)
+
+    panoramas = find_panoramas()
+    metadata_by_file = read_metadata(panoramas)
+
+    entries: list[dict[str, Any]] = []
+    thumbnails_created = 0
+    thumbnails_reused = 0
+
+    for panorama in panoramas:
+        relative = panorama.relative_to(PANORAMAS_DIR)
+        thumbnail = thumbnail_path_for(relative)
+
+        if thumbnail_needs_update(panorama, thumbnail):
+            print(f"Thumbnail: {relative.as_posix()}")
+            create_thumbnail(panorama, thumbnail)
+            thumbnails_created += 1
+        else:
+            thumbnails_reused += 1
+
+        metadata = metadata_by_file.get(
+            panorama.resolve(),
+            {},
+        )
+
+        entries.append(
+            build_entry(panorama, metadata)
+        )
+
+    entries.sort(
+        key=lambda entry: entry["_sortTimestamp"],
+        reverse=True,
+    )
+
+    for entry in entries:
+        del entry["_sortTimestamp"]
+
+    manifest = {
+        "schemaVersion": 1,
+        "generatedAt": datetime.now()
+        .astimezone()
+        .isoformat(timespec="seconds"),
+        "count": len(entries),
+        "panoramas": entries,
+    }
+
+    manifest_text = (
+        json.dumps(
+            manifest,
+            indent=2,
+            ensure_ascii=False,
+        )
+        + "\n"
+    )
+
+    legacy_filelist = "".join(
+        f"{entry['url']}\n"
+        for entry in entries
+    )
+
+    atomic_write_text(
+        MANIFEST_PATH,
+        manifest_text,
+    )
+
+    atomic_write_text(
+        LEGACY_FILELIST_PATH,
+        legacy_filelist,
+    )
+
+    print()
+    print("Open360 gallery updated")
+    print(f"Panoramas:          {len(entries)}")
+    print(f"Thumbnails created: {thumbnails_created}")
+    print(f"Thumbnails reused:  {thumbnails_reused}")
+    print(f"Manifest:           {MANIFEST_PATH}")
+    print(f"Legacy file list:   {LEGACY_FILELIST_PATH}")
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
