@@ -229,6 +229,7 @@ required_commands=(
     exiftool
     nona
     enblend
+    magick
     python3
 )
 
