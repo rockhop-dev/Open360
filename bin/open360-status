@@ -194,6 +194,8 @@ components=(
     "vendor/gear360pano/gear360pano.sh"
     "vendor/gear360pano/gear360sm-r210.pto"
     "gallery/index.html"
+    "gallery/jscss/open360.css"
+    "gallery/jscss/open360.js"
 )
 
 for component in "${components[@]}"; do

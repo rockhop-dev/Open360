@@ -1,60 +1,145 @@
-<!DOCTYPE HTML>
-<html>
+<!doctype html>
+<html lang="en">
   <head>
-    <title>Panorama Gallery</title>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <link rel="stylesheet" type="text/css" href="jscss/pannellum.css" />
-    <link rel="stylesheet" type="text/css" href="jscss/video-js.css">
-    <script src="jscss/pannellum.js"></script>
-    <script src="jscss/video.js"></script>
-    <script src="jscss/videojs-pannellum-plugin.js"></script>
-    <style type="text/css">
-      #wrap {
-         width: 1000px;
-         margin: 0 auto;
-      }
-      #left {
-         float: left;
-         width: 200px;
-      }
-      #right {
-         float: right;
-         width: 800px;
-      }
-      ul {
-        list-style-type: none;
-        padding: 0;
-        margin: 0;
-      }
-      .highlight {
-        font-weight: bold;
-      }
-      .normal {
-        font-weight: normal;
-      }
-      li {
-        cursor: pointer; cursor: hand;
-      }
-      #panophoto {
-        width: 800px;
-        height: 400px;
-      }
-    </style>
+
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1"
+    >
+
+    <meta
+      name="theme-color"
+      content="#0c1016"
+    >
+
+    <title>Open360 Gallery</title>
+
+    <link
+      rel="stylesheet"
+      href="jscss/pannellum.css"
+    >
+
+    <link
+      rel="stylesheet"
+      href="jscss/open360.css"
+    >
+
+    <script
+      src="jscss/pannellum.js"
+      defer
+    ></script>
+
+    <script
+      src="jscss/open360.js"
+      defer
+    ></script>
   </head>
+
   <body>
-    <div id="wrap">
-      <div id="left">
-        <ul id="objList"></ul>
+    <header class="app-header">
+      <div class="header-content">
+        <div class="brand">
+          <div
+            class="brand-mark"
+            aria-hidden="true"
+          ></div>
+
+          <div>
+            <h1>Open360</h1>
+            <p>Panorama archive</p>
+          </div>
+        </div>
+
+        <div class="header-tools">
+          <label>
+            <span hidden>Search panoramas</span>
+
+            <input
+              id="searchInput"
+              class="search"
+              type="search"
+              placeholder="Search by filename or date"
+              autocomplete="off"
+            >
+          </label>
+        </div>
+      </div>
+    </header>
+
+    <main class="gallery-shell">
+      <div class="gallery-summary">
+        <h2>Your panoramas</h2>
+
+        <p id="gallerySummary">
+          Loading gallery…
+        </p>
       </div>
 
-      <div id="right">
-        <div id="panoroot"></div>
+      <div id="gallery">
+        <div class="loading-state">
+          Loading panoramas…
+        </div>
       </div>
-    </div>
+    </main>
 
-    <!-- Script that controls everything -->
-    <script type="text/javascript" src="jscss/gear360.js"></script>
+    <section
+      id="viewerOverlay"
+      class="viewer-overlay"
+      aria-label="Panorama viewer"
+      hidden
+    >
+      <div class="viewer-toolbar">
+        <div class="viewer-actions">
+          <button
+            id="previousButton"
+            class="icon-button"
+            type="button"
+            title="Previous panorama"
+            aria-label="Previous panorama"
+          >
+            ←
+          </button>
+        </div>
 
+        <div class="viewer-heading">
+          <h2 id="viewerTitle">
+            Panorama
+          </h2>
+
+          <p id="viewerMeta"></p>
+        </div>
+
+        <div class="viewer-actions">
+          <button
+            id="nextButton"
+            class="icon-button"
+            type="button"
+            title="Next panorama"
+            aria-label="Next panorama"
+          >
+            →
+          </button>
+
+          <button
+            id="closeButton"
+            class="icon-button"
+            type="button"
+            title="Close viewer"
+            aria-label="Close panorama viewer"
+          >
+            ✕
+          </button>
+        </div>
+      </div>
+
+      <div class="viewer-stage">
+        <div id="panoramaViewer"></div>
+
+        <div class="keyboard-help">
+          ← → navigate · Esc close
+        </div>
+      </div>
+    </section>
   </body>
 </html>
