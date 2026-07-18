@@ -1,0 +1,283 @@
+#!/usr/bin/env bash
+
+set -uo pipefail
+
+OPEN360_ROOT="${OPEN360_ROOT:-$HOME/Projects/Open360}"
+
+ORIGINALS_DIR="$OPEN360_ROOT/originals"
+PANORAMAS_DIR="$OPEN360_ROOT/panoramas"
+GALLERY_DIR="$OPEN360_ROOT/gallery"
+GALLERY_FILELIST="$GALLERY_DIR/filelist.txt"
+GVFS_ROOT="/run/user/$(id -u)/gvfs"
+
+USB_ID="04e8:6860"
+
+problems=0
+
+row() {
+    printf '%-22s %s\n' "$1" "$2"
+}
+
+find_mounted_camera() {
+    local candidate
+
+    shopt -s nullglob
+
+    for candidate in "$GVFS_ROOT"/mtp:host=Samsung_SAMSUNG_Tizen_*; do
+        if [[ -d "$candidate/Card/DCIM/100PHOTO" ]]; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    done
+
+    return 1
+}
+
+count_photos() {
+    local directory="$1"
+
+    if [[ ! -d "$directory" ]]; then
+        echo 0
+        return
+    fi
+
+    find "$directory" -type f \
+        \( -iname '*.jpg' -o -iname '*.jpeg' \) \
+        -printf '.' |
+        wc -c
+}
+
+count_videos() {
+    local directory="$1"
+
+    if [[ ! -d "$directory" ]]; then
+        echo 0
+        return
+    fi
+
+    find "$directory" -type f \
+        -iname '*.mp4' \
+        -printf '.' |
+        wc -c
+}
+
+count_panoramas() {
+    if [[ ! -d "$PANORAMAS_DIR" ]]; then
+        echo 0
+        return
+    fi
+
+    find "$PANORAMAS_DIR" -type f \
+        \( -iname '*_pano.jpg' -o -iname '*_pano.jpeg' \) \
+        -printf '.' |
+        wc -c
+}
+
+count_unstitched() {
+    local input
+    local filename
+    local stem
+    local capture_date
+    local output
+    local missing=0
+
+    [[ -d "$ORIGINALS_DIR" ]] || {
+        echo 0
+        return
+    }
+
+    while IFS= read -r -d '' input; do
+        filename="$(basename "$input")"
+        stem="${filename%.*}"
+        capture_date="$(basename "$(dirname "$input")")"
+        output="$PANORAMAS_DIR/$capture_date/${stem}_pano.jpg"
+
+        if [[ ! -s "$output" ]]; then
+            missing=$((missing + 1))
+        fi
+    done < <(
+        find "$ORIGINALS_DIR" -type f \
+            \( -iname '*.jpg' -o -iname '*.jpeg' \) \
+            -print0
+    )
+
+    echo "$missing"
+}
+
+camera_connected="no"
+camera_mounted="no"
+camera_owner="none"
+camera_path="—"
+
+usb_line=""
+
+if command -v lsusb >/dev/null 2>&1; then
+    usb_line="$(lsusb -d "$USB_ID" 2>/dev/null | head -n 1)"
+fi
+
+if [[ -n "$usb_line" ]]; then
+    camera_connected="yes"
+
+    bus="$(awk '{print $2}' <<< "$usb_line")"
+    device="$(
+        awk '{
+            gsub(":", "", $4)
+            print $4
+        }' <<< "$usb_line"
+    )"
+
+    usb_path="/dev/bus/usb/$bus/$device"
+
+    if command -v lsof >/dev/null 2>&1 && [[ -e "$usb_path" ]]; then
+        camera_owner="$(
+            lsof "$usb_path" 2>/dev/null |
+                awk 'NR > 1 { print $1 }' |
+                sort -u |
+                paste -sd ',' -
+        )"
+
+        [[ -n "$camera_owner" ]] || camera_owner="none"
+    fi
+fi
+
+if mounted_path="$(find_mounted_camera)"; then
+    camera_mounted="yes"
+    camera_path="$mounted_path"
+
+    if [[ "$camera_owner" == "none" ]]; then
+        camera_owner="GVFS"
+    fi
+fi
+
+photo_count="$(count_photos "$ORIGINALS_DIR")"
+video_count="$(count_videos "$ORIGINALS_DIR")"
+panorama_count="$(count_panoramas)"
+unstitched_count="$(count_unstitched)"
+
+if [[ -f "$GALLERY_FILELIST" ]]; then
+    gallery_count="$(grep -cve '^[[:space:]]*$' "$GALLERY_FILELIST")"
+else
+    gallery_count=0
+fi
+
+echo "Open360 status"
+echo "=============="
+echo
+
+row "Camera connected:" "$camera_connected"
+row "Camera mounted:" "$camera_mounted"
+row "MTP owner:" "$camera_owner"
+row "Camera path:" "$camera_path"
+
+if [[ "$camera_owner" == *kiod6* ]]; then
+    row "Camera conflict:" "KDE currently owns the MTP device"
+fi
+
+echo
+row "Imported photos:" "$photo_count"
+row "Imported videos:" "$video_count"
+row "Panoramas:" "$panorama_count"
+row "Awaiting stitch:" "$unstitched_count"
+row "Gallery entries:" "$gallery_count"
+
+echo
+echo "Project components"
+echo "------------------"
+
+components=(
+    "bin/open360"
+    "bin/open360-mount"
+    "bin/open360-sync"
+    "bin/open360-stitch"
+    "bin/open360-gallery"
+    "bin/open360-view"
+    "vendor/gear360pano/gear360pano.sh"
+    "vendor/gear360pano/gear360sm-r210.pto"
+    "gallery/index.html"
+)
+
+for component in "${components[@]}"; do
+    if [[ -e "$OPEN360_ROOT/$component" ]]; then
+        row "$component" "OK"
+    else
+        row "$component" "MISSING"
+        problems=$((problems + 1))
+    fi
+done
+
+if [[ -L "$GALLERY_DIR/data" ]]; then
+    if [[ -d "$GALLERY_DIR/data" ]]; then
+        row "gallery/data link" "OK"
+    else
+        row "gallery/data link" "BROKEN"
+        problems=$((problems + 1))
+    fi
+else
+    row "gallery/data link" "MISSING"
+    problems=$((problems + 1))
+fi
+
+echo
+echo "Required commands"
+echo "-----------------"
+
+required_commands=(
+    gio
+    lsusb
+    lsof
+    sha256sum
+    exiftool
+    nona
+    enblend
+    python3
+)
+
+for command_name in "${required_commands[@]}"; do
+    if command -v "$command_name" >/dev/null 2>&1; then
+        row "$command_name" "OK"
+    else
+        row "$command_name" "MISSING"
+        problems=$((problems + 1))
+    fi
+done
+
+if command -v xdg-open >/dev/null 2>&1; then
+    row "xdg-open" "OK (optional)"
+else
+    row "xdg-open" "MISSING (optional)"
+fi
+
+echo
+echo "Version control"
+echo "---------------"
+
+if git -C "$OPEN360_ROOT" rev-parse --is-inside-work-tree \
+    >/dev/null 2>&1; then
+
+    branch="$(git -C "$OPEN360_ROOT" branch --show-current)"
+    revision="$(git -C "$OPEN360_ROOT" describe \
+        --tags --always --dirty 2>/dev/null)"
+
+    if [[ -n "$(git -C "$OPEN360_ROOT" status --porcelain)" ]]; then
+        working_tree="modified"
+    else
+        working_tree="clean"
+    fi
+
+    row "Git branch:" "$branch"
+    row "Git revision:" "$revision"
+    row "Working tree:" "$working_tree"
+else
+    row "Git repository:" "not found"
+    problems=$((problems + 1))
+fi
+
+echo
+
+if (( problems == 0 )); then
+    echo "Overall status: OK"
+    exit 0
+fi
+
+echo "Overall status: $problems problem(s) found"
+exit 1
