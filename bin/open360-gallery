@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+OPEN360_ROOT="${OPEN360_ROOT:-$HOME/Projects/Open360}"
+
+PANORAMAS_DIR="$OPEN360_ROOT/panoramas"
+GALLERY_DIR="$OPEN360_ROOT/gallery"
+FILELIST="$GALLERY_DIR/filelist.txt"
+
+mkdir -p "$PANORAMAS_DIR" "$GALLERY_DIR"
+
+temporary="$(mktemp "$GALLERY_DIR/.filelist.XXXXXX")"
+
+clean_up() {
+    rm -f -- "$temporary"
+}
+
+trap clean_up EXIT
+
+while IFS= read -r -d '' record; do
+    relative_path="${record#* }"
+    printf 'data/%s\n' "$relative_path"
+done < <(
+    find "$PANORAMAS_DIR" -type f \
+        \( -iname '*_pano.jpg' -o -iname '*_pano.jpeg' \) \
+        -printf '%T@ %P\0' |
+        sort -z -nr
+) > "$temporary"
+
+mv -- "$temporary" "$FILELIST"
+trap - EXIT
+
+count="$(wc -l < "$FILELIST")"
+
+echo "Open360 gallery updated"
+echo "Panoramas: $count"
+echo "File list: $FILELIST"

@@ -7,6 +7,7 @@ OPEN360_ROOT="${OPEN360_ROOT:-$HOME/Projects/Open360}"
 MOUNT_COMMAND="$OPEN360_ROOT/bin/open360-mount"
 SYNC_COMMAND="$OPEN360_ROOT/bin/open360-sync"
 STITCH_COMMAND="$OPEN360_ROOT/bin/open360-stitch"
+GALLERY_COMMAND="$OPEN360_ROOT/bin/open360-gallery"
 
 ORIGINALS_DIR="$OPEN360_ROOT/originals"
 PANORAMAS_DIR="$OPEN360_ROOT/panoramas"
@@ -71,6 +72,9 @@ done
 
 [[ -x "$STITCH_COMMAND" ]] ||
     die "stitch command is missing or not executable: $STITCH_COMMAND"
+
+[[ -x "$GALLERY_COMMAND" ]] ||
+    die "gallery command is missing or not executable: $GALLERY_COMMAND"
 
 mkdir -p "$ORIGINALS_DIR" "$PANORAMAS_DIR" "$LOG_DIR"
 
@@ -171,12 +175,23 @@ done < <(
 )
 
 log ""
+log "=== Gallery ==="
+
+"$GALLERY_COMMAND" 2>&1 | tee -a "$LOG_FILE"
+gallery_status=${PIPESTATUS[0]}
+
+if (( gallery_status != 0 )); then
+    log "ERROR: Gallery update failed with status $gallery_status"
+fi
+
+log ""
 log "=== Pipeline summary ==="
 log "Photos found:       $photos_found"
 log "Already stitched:   $already_stitched"
 log "Stitch attempts:    $attempted"
 log "Stitched this run:  $stitched"
 log "Stitch errors:      $stitch_errors"
+log "Gallery status:     $gallery_status"
 
 if [[ "$limit_reached" == "yes" ]]; then
     log "Stitch limit reached; remaining photographs are deferred."
@@ -187,4 +202,8 @@ log "Pipeline log: $LOG_FILE"
 
 if (( stitch_errors > 0 )); then
     exit 2
+fi
+
+if (( gallery_status != 0 )); then
+    exit 3
 fi
