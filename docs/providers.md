@@ -54,3 +54,25 @@ videos.
 
 This contract is intentionally small so future Linux, Windows, macOS,
 and Wi-Fi providers can feed the same importer.
+
+## Selecting a provider through configuration
+
+The default source can be stored in `~/.config/open360/config.toml`:
+
+```toml
+[source]
+provider = "filesystem"
+path = "/run/media/your-name/CAMERA"
+```
+
+With that configuration, the normal command uses the filesystem source
+without requiring `--source` each time:
+
+```bash
+./bin/open360
+```
+
+`source.provider = "auto"` selects the filesystem provider when a path
+is configured and otherwise retains the connected-camera GVFS workflow.
+Command-line `--provider` and `--source` options override the configured
+source for a single run.

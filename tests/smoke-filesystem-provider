@@ -1,0 +1,133 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+SCRIPT_DIR="$(
+    cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 &&
+    pwd -P
+)"
+SOURCE_APP_ROOT="$(cd -- "$SCRIPT_DIR/.." >/dev/null 2>&1 && pwd -P)"
+
+fail() {
+    echo "Open360 smoke test: $*" >&2
+    exit 1
+}
+
+assert_equal() {
+    local actual="$1"
+    local expected="$2"
+    local label="$3"
+
+    [[ "$actual" == "$expected" ]] ||
+        fail "$label: expected '$expected', got '$actual'"
+}
+
+TEST_ROOT="$(mktemp -d)"
+trap 'rm -rf -- "$TEST_ROOT"' EXIT
+
+TEST_APP_ROOT="$TEST_ROOT/app"
+SOURCE_ROOT="$TEST_ROOT/source"
+MEDIA_DIR="$SOURCE_ROOT/DCIM/100PHOTO"
+DATA_ROOT="$TEST_ROOT/data"
+CONFIG_FILE="$TEST_ROOT/config.toml"
+
+mkdir -p \
+    "$TEST_APP_ROOT" \
+    "$TEST_APP_ROOT/gallery" \
+    "$MEDIA_DIR"
+
+# Build a small relocated application tree. This avoids touching the
+# real gallery or data while testing path discovery and configuration.
+cp -a \
+    "$SOURCE_APP_ROOT/bin" \
+    "$SOURCE_APP_ROOT/lib" \
+    "$SOURCE_APP_ROOT/open360lib" \
+    "$SOURCE_APP_ROOT/providers" \
+    "$TEST_APP_ROOT/"
+
+# MP4 is supported by the importer but is not sent to the photo stitcher,
+# so the complete pipeline can be exercised without image fixtures.
+printf 'Open360 filesystem-provider smoke-test fixture\n' \
+    > "$MEDIA_DIR/360_TEST.MP4"
+
+touch -t 202601020304.05 "$MEDIA_DIR/360_TEST.MP4"
+
+cat > "$CONFIG_FILE" <<CONFIG
+[storage]
+root = "$DATA_ROOT"
+
+[source]
+provider = "filesystem"
+path = "$SOURCE_ROOT"
+
+[viewer]
+auto_open = false
+CONFIG
+
+export OPEN360_CONFIG="$CONFIG_FILE"
+unset \
+    OPEN360_ROOT \
+    OPEN360_APP_ROOT \
+    OPEN360_DATA_ROOT \
+    OPEN360_SOURCE_PROVIDER \
+    OPEN360_SOURCE_PATH
+
+provider="$($TEST_APP_ROOT/bin/open360-config get source.provider)"
+source_path="$($TEST_APP_ROOT/bin/open360-config get source.path)"
+data_root="$($TEST_APP_ROOT/bin/open360-config get storage.root)"
+app_root="$($TEST_APP_ROOT/bin/open360-config get app.root)"
+
+assert_equal "$provider" "filesystem" "configured provider"
+assert_equal "$source_path" "$SOURCE_ROOT" "configured source path"
+assert_equal "$data_root" "$DATA_ROOT" "configured data root"
+assert_equal "$app_root" "$TEST_APP_ROOT" "relocated application root"
+
+resolved="$($TEST_APP_ROOT/providers/filesystem "$source_path")"
+assert_equal "$resolved" "$MEDIA_DIR" "filesystem provider result"
+
+first_output="$($TEST_APP_ROOT/bin/open360)"
+
+grep -q 'Provider: filesystem' <<< "$first_output" ||
+    fail "pipeline did not select the configured filesystem provider"
+
+grep -q 'Imported:[[:space:]]*1' <<< "$first_output" ||
+    fail "first pipeline run did not report one imported file"
+
+grep -q 'Errors:[[:space:]]*0' <<< "$first_output" ||
+    fail "first pipeline run reported an import error"
+
+grep -q 'Gallery status:[[:space:]]*0' <<< "$first_output" ||
+    fail "first pipeline run did not complete the gallery stage"
+
+imported_count="$(
+    find "$DATA_ROOT/originals" -type f -name '360_TEST.MP4' |
+        wc -l
+)"
+assert_equal "$imported_count" "1" "imported file count"
+
+manifest_lines="$(wc -l < "$DATA_ROOT/imported-files.tsv")"
+assert_equal "$manifest_lines" "1" "manifest line count after first run"
+
+second_output="$($TEST_APP_ROOT/bin/open360)"
+
+grep -q 'FAST-SKIP: Already imported: 360_TEST.MP4' <<< "$second_output" ||
+    fail "repeat pipeline run did not use the metadata fast path"
+
+grep -q 'Imported:[[:space:]]*0' <<< "$second_output" ||
+    fail "repeat pipeline run unexpectedly imported a file"
+
+manifest_lines="$(wc -l < "$DATA_ROOT/imported-files.tsv")"
+assert_equal "$manifest_lines" "1" "manifest line count after repeat run"
+
+[[ -L "$TEST_APP_ROOT/gallery/data" ]] ||
+    fail "gallery data link was not generated"
+
+assert_equal \
+    "$(readlink -f "$TEST_APP_ROOT/gallery/data")" \
+    "$DATA_ROOT/panoramas" \
+    "gallery data link target"
+
+printf '%s\n' \
+    'Open360 configuration and filesystem-provider smoke test: PASS' \
+    'Verified a relocated application root and separate data root.' \
+    'The temporary test installation has been removed.'

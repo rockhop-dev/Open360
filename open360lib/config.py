@@ -20,6 +20,8 @@ class Open360Config:
     viewer_host: str
     viewer_port: int
     viewer_auto_open: bool
+    source_provider: str
+    source_path: Path | None
 
     @property
     def originals_dir(self) -> Path:
@@ -124,6 +126,7 @@ def load_config(*, default_app_root: Path) -> Open360Config:
     raw = _load_toml(config_path)
     storage = _table(raw, "storage")
     viewer = _table(raw, "viewer")
+    source = _table(raw, "source")
 
     data_override = os.environ.get("OPEN360_DATA_ROOT")
 
@@ -161,6 +164,46 @@ def load_config(*, default_app_root: Path) -> Open360Config:
         key="viewer.auto_open",
     )
 
+    source_provider_value = os.environ.get(
+        "OPEN360_SOURCE_PROVIDER",
+        source.get("provider", "auto"),
+    )
+    if not isinstance(source_provider_value, str):
+        raise ConfigError("source.provider must be a string")
+
+    source_provider = source_provider_value.strip().lower()
+    allowed_providers = {"auto", "linux-gvfs", "filesystem"}
+    if source_provider not in allowed_providers:
+        choices = ", ".join(sorted(allowed_providers))
+        raise ConfigError(
+            f"source.provider must be one of: {choices}"
+        )
+
+    source_path_value = os.environ.get(
+        "OPEN360_SOURCE_PATH",
+        source.get("path"),
+    )
+
+    if source_path_value is None:
+        source_path = None
+    else:
+        if not isinstance(source_path_value, str) or not source_path_value.strip():
+            raise ConfigError("source.path must be a non-empty string")
+        source_path = _resolve_path(
+            source_path_value,
+            base=config_path.parent,
+        )
+
+    if source_provider == "filesystem" and source_path is None:
+        raise ConfigError(
+            "source.path is required when source.provider is filesystem"
+        )
+
+    if source_provider == "linux-gvfs" and source_path is not None:
+        raise ConfigError(
+            "source.path cannot be used when source.provider is linux-gvfs"
+        )
+
     return Open360Config(
         app_root=app_root,
         data_root=data_root,
@@ -169,6 +212,8 @@ def load_config(*, default_app_root: Path) -> Open360Config:
         viewer_host=viewer_host,
         viewer_port=viewer_port,
         viewer_auto_open=viewer_auto_open,
+        source_provider=source_provider,
+        source_path=source_path,
     )
 
 
@@ -185,6 +230,8 @@ def config_value(config: Open360Config, key: str) -> str:
         "viewer.host": config.viewer_host,
         "viewer.port": config.viewer_port,
         "viewer.auto_open": config.viewer_auto_open,
+        "source.provider": config.source_provider,
+        "source.path": config.source_path or "",
     }
 
     if key not in values:

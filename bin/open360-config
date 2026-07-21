@@ -47,6 +47,8 @@ def main() -> int:
             ("Viewer host", config.viewer_host),
             ("Viewer port", config.viewer_port),
             ("Open browser", "yes" if config.viewer_auto_open else "no"),
+            ("Source provider", config.source_provider),
+            ("Source path", config.source_path or "—"),
         )
 
         for label, value in rows:

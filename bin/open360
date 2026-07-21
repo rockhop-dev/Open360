@@ -23,7 +23,10 @@ LOG_DIR="$OPEN360_LOG_DIR"
 
 STITCH_ONLY="no"
 FULL_SCAN="no"
-SOURCE_PATH=""
+SOURCE_PROVIDER="$OPEN360_SOURCE_PROVIDER"
+SOURCE_PATH="$OPEN360_SOURCE_PATH"
+SOURCE_PROVIDER_SET="no"
+SOURCE_PATH_SET="no"
 MAX_STITCH=0
 
 usage() {
@@ -33,12 +36,14 @@ Usage: $(basename "$0") [options]
 Import media, stitch photographs that do not yet have panoramas,
 and update the gallery.
 
-With no source option, Open360 uses the connected Gear 360 through
-the Linux GIO/GVFS provider.
+The source provider may come from configuration or command-line options.
+With the default configuration, Open360 uses the connected Gear 360
+through the Linux GIO/GVFS provider.
 
 Options:
+  --provider NAME Select auto, linux-gvfs, or filesystem
   --source PATH   Import from an SD card, copied camera folder, or
-                  media directory instead of the connected camera
+                  media directory; implies the filesystem provider
   --full-scan     Hash every source file during import
   --stitch-only   Skip import and process existing originals
   --max N         Stitch at most N photographs during this run
@@ -53,11 +58,29 @@ die() {
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
+        --provider)
+            [[ $# -ge 2 ]] ||
+                die "--provider requires a name"
+
+            case "$2" in
+                auto|linux-gvfs|filesystem)
+                    SOURCE_PROVIDER="$2"
+                    SOURCE_PROVIDER_SET="yes"
+                    ;;
+                *)
+                    die "--provider must be auto, linux-gvfs, or filesystem"
+                    ;;
+            esac
+
+            shift 2
+            ;;
+
         --source)
             [[ $# -ge 2 ]] ||
                 die "--source requires a path"
 
             SOURCE_PATH="$2"
+            SOURCE_PATH_SET="yes"
             shift 2
             ;;
 
@@ -93,13 +116,45 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-if [[ "$STITCH_ONLY" == "yes" && -n "$SOURCE_PATH" ]]; then
+if [[ "$STITCH_ONLY" == "yes" && "$SOURCE_PATH_SET" == "yes" ]]; then
     die "--source cannot be combined with --stitch-only"
+fi
+
+if [[ "$STITCH_ONLY" == "yes" && "$SOURCE_PROVIDER_SET" == "yes" ]]; then
+    die "--provider cannot be combined with --stitch-only"
 fi
 
 if [[ "$STITCH_ONLY" == "yes" && "$FULL_SCAN" == "yes" ]]; then
     die "--full-scan cannot be combined with --stitch-only"
 fi
+
+if [[ "$SOURCE_PATH_SET" == "yes" && "$SOURCE_PROVIDER_SET" != "yes" ]]; then
+    SOURCE_PROVIDER="filesystem"
+fi
+
+if [[ "$SOURCE_PROVIDER" == "auto" ]]; then
+    if [[ -n "$SOURCE_PATH" ]]; then
+        SOURCE_PROVIDER="filesystem"
+    else
+        SOURCE_PROVIDER="linux-gvfs"
+    fi
+fi
+
+case "$SOURCE_PROVIDER" in
+    linux-gvfs)
+        [[ -z "$SOURCE_PATH" ]] ||
+            die "linux-gvfs cannot be combined with a filesystem source path"
+        ;;
+
+    filesystem)
+        [[ -n "$SOURCE_PATH" ]] ||
+            die "filesystem provider requires --source or source.path"
+        ;;
+
+    *)
+        die "unsupported source provider: $SOURCE_PROVIDER"
+        ;;
+esac
 
 [[ -x "$SYNC_COMMAND" ]] ||
     die "sync command is missing or not executable: $SYNC_COMMAND"
@@ -111,7 +166,7 @@ fi
     die "gallery command is missing or not executable: $GALLERY_COMMAND"
 
 if [[ "$STITCH_ONLY" != "yes" ]]; then
-    if [[ -n "$SOURCE_PATH" ]]; then
+    if [[ "$SOURCE_PROVIDER" == "filesystem" ]]; then
         [[ -x "$FILESYSTEM_PROVIDER" ]] ||
             die "filesystem source provider is missing or not executable: $FILESYSTEM_PROVIDER"
     else
@@ -146,8 +201,9 @@ if [[ "$STITCH_ONLY" != "yes" ]]; then
     media_dir=""
     source_label=""
 
-    if [[ -n "$SOURCE_PATH" ]]; then
+    if [[ "$SOURCE_PROVIDER" == "filesystem" ]]; then
         log "=== Source ==="
+        log "Provider: filesystem"
         log "Resolving filesystem source: $SOURCE_PATH"
 
         media_dir="$($FILESYSTEM_PROVIDER "$SOURCE_PATH" 2>&1)"
@@ -166,6 +222,7 @@ if [[ "$STITCH_ONLY" != "yes" ]]; then
         log ""
     else
         log "=== Camera ==="
+        log "Provider: linux-gvfs"
 
         "$MOUNT_COMMAND" 2>&1 | tee -a "$LOG_FILE"
         mount_status=${PIPESTATUS[0]}

@@ -162,6 +162,13 @@ row "Application root:" "$OPEN360_APP_ROOT"
 row "Data root:" "$OPEN360_DATA_ROOT"
 row "Configuration:" "$(open360_config_get config.path)"
 row "Config loaded:" "$(open360_config_get config.loaded)"
+row "Source provider:" "$OPEN360_SOURCE_PROVIDER"
+
+if [[ -n "$OPEN360_SOURCE_PATH" ]]; then
+    row "Source path:" "$OPEN360_SOURCE_PATH"
+else
+    row "Source path:" "—"
+fi
 
 echo
 row "Camera connected:" "$camera_connected"
@@ -196,6 +203,7 @@ components=(
     "bin/open360-view"
     "providers/linux-gvfs"
     "providers/filesystem"
+    "tests/smoke-filesystem-provider"
     "vendor/gear360pano/gear360pano.sh"
     "vendor/gear360pano/gear360sm-r210.pto"
     "gallery/index.html"
