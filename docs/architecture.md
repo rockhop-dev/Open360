@@ -75,6 +75,16 @@ Wraps the vendored `gear360pano` stitcher.
 It selects the SM-R210 Hugin template and writes completed panoramas
 under the matching capture-date directory.
 
+Each photograph is processed inside a temporary workspace created beside
+its final panorama. The result is validated with ExifTool and moved into
+its final name only after stitching completes successfully. Because the
+workspace and destination are on the same filesystem, finalisation is an
+atomic rename.
+
+A per-panorama lock prevents duplicate concurrent jobs. Temporary
+workspaces and locks are removed after success, failure or interruption,
+while a dedicated stitch log is retained under `logs/`.
+
 ### `bin/open360-gallery`
 
 Scans the panorama archive and regenerates a writable gallery runtime

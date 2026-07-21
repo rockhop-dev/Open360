@@ -211,6 +211,7 @@ components=(
     "providers/filesystem"
     "tests/smoke-filesystem-provider"
     "tests/smoke-gallery-isolation"
+    "tests/smoke-atomic-stitching"
     "vendor/gear360pano/gear360pano.sh"
     "vendor/gear360pano/gear360sm-r210.pto"
     "gallery/index.html"

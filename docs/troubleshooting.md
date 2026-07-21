@@ -64,8 +64,9 @@ Try the mount helper directly:
 This is normal when all camera files already exist in the import
 manifest.
 
-The importer still hashes the camera files in the current version.
-Reducing unnecessary MTP reads is planned work.
+Normal repeat imports use the metadata fast path and avoid reading each
+complete camera file again. Use `--full-scan` when a complete hash audit is
+required.
 
 ## Panorama is not generated
 
@@ -88,6 +89,21 @@ nona
 enblend
 exiftool
 ~~~
+
+Each stitch has a dedicated log under:
+
+~~~text
+logs/stitch_YYYY-MM-DD_NAME_TIMESTAMP_PID.log
+~~~
+
+A failed stitch should not leave a panorama with its final filename.
+Open360 removes its temporary workspace automatically. If a process was
+terminated abnormally, a later run may report that it is removing a stale
+lock before retrying.
+
+An active-lock message means another Open360 process is already stitching
+the same photograph. Allow that process to finish rather than deleting the
+lock manually.
 
 ## Gallery page does not load correctly
 

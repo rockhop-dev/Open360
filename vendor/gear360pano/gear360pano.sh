@@ -8,10 +8,11 @@
 
 
 # http://stackoverflow.com/questions/59895/can-a-bash-script-tell-which-directory-it-is-stored-in
-WHICH=`which $0`
-DIR=$(dirname `readlink -f $WHICH`)
-
-SCRIPTNAME=$0
+SCRIPTNAME="$0"
+DIR="$(
+  cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 &&
+  pwd -P
+)"
 GALLERYDIR="html"
 OUTDIR="$DIR/$GALLERYDIR/data"
 OUTTMPNAME="out"
@@ -30,6 +31,8 @@ EXTRANONAOPTIONS="-g"
 EXTRAENBLENDOPTIONS="--gpu"
 # Debug, yes - print debug, empty - no debug
 DEBUG="no"
+CREATEGALLERY="no"
+TEMPDIRPREFIX=""
 
 # Debug, arguments:
 # 1. Text to print
@@ -41,7 +44,9 @@ print_debug() {
 
 # Clean-up function
 clean_up() {
-  rm -rf "$TEMPDIR"
+  if [ -n "${TEMPDIR:-}" ] && [ -d "$TEMPDIR" ]; then
+    rm -rf -- "$TEMPDIR"
+  fi
 }
 
 # Function to check if a command fails, arguments:
@@ -66,7 +71,7 @@ run_command() {
     echo "Error while running $1" >&2
     if [ $1 != "notify-send" ]; then
       # Display error in a nice graphical popup if available
-      run_command notify-send -a $SCRIPTNAME "Error while running $1"
+      run_command notify-send -a "$SCRIPTNAME" "Error while running $1"
     fi
     clean_up
     exit 1
@@ -84,9 +89,9 @@ process_panorama() {
 
   # Create temporary directory
   if [ -n "$TEMPDIRPREFIX" ]; then
-    TEMPDIR=`mktemp -d -p $TEMPDIRPREFIX`
+    TEMPDIR="$(mktemp -d -p "$TEMPDIRPREFIX")"
   else
-    TEMPDIR=`mktemp -d`
+    TEMPDIR="$(mktemp -d)"
   fi
 
   print_debug "process_panorama: args: in: $1, out: $2, tmpl: $3, tempdir: ${TEMPDIR}"
@@ -128,8 +133,8 @@ process_panorama() {
 
   # TODO: not sure about the tag exclusion list...
   # Note: there's no check for exiftool as it is included with Hugin
-  IMG_WIDTH=$(exiftool -s -s -s -ImageWidth $1)
-  IMG_HEIGHT=$(exiftool -s -s -s -ImageHeight $1)
+  IMG_WIDTH=$(exiftool -s -s -s -ImageWidth "$1")
+  IMG_HEIGHT=$(exiftool -s -s -s -ImageHeight "$1")
   echo "Setting EXIF data (exiftool)"
   run_command "exiftool" "-ProjectionType=equirectangular" \
               "-q" \
@@ -153,7 +158,7 @@ process_panorama() {
               "$2"
 
   # Problems with "-delete_original!", manually remove the file
-  rm ${2}_original
+  rm -f -- "${2}_original"
 
   # Clean up any files/directories we created on the way
   clean_up
@@ -186,7 +191,7 @@ print_help() {
 create_gallery() {
   GALLERYFILELISTFULL="${GALLERYDIR}/${GALLERYFILELIST}"
   echo "Updating gallery file list in ${GALLERYFILELISTFULL}"
-  ls -l *.mp4 *_pano.jpg > ${GALLERYFILELISTFULL}
+  ls -l -- *.mp4 *_pano.jpg > "$GALLERYFILELISTFULL"
 }
 
 # Process arguments. Source (modified):
@@ -274,25 +279,25 @@ if [ "$CREATEGALLERY" == "yes" ] && [ "$OUTDIR" != "html/data" ] && [ "$OUTDIR" 
 fi
 
 # TODO: add option for parallel
-for panofile in $1
+for panofile in "$1"
 do
-  OUTNAMEPROTO=`dirname "$panofile"`/`basename "${panofile%.*}"`_pano.jpg
-  OUTNAME=`basename $OUTNAMEPROTO`
-  OUTNAMEFULL=$OUTDIR/$OUTNAME
+  OUTNAMEPROTO="$(dirname -- "$panofile")/$(basename -- "${panofile%.*}")_pano.jpg"
+  OUTNAME="$(basename -- "$OUTNAMEPROTO")"
+  OUTNAMEFULL="$OUTDIR/$OUTNAME"
 
   # Skip if this is already processed panorama
   # https://stackoverflow.com/questions/229551/string-contains-in-bash
-  if [ $IGNOREPROCESSED == "yes" ] && [ -e "$OUTNAMEFULL" ]; then
+  if [ "$IGNOREPROCESSED" == "yes" ] && [ -e "$OUTNAMEFULL" ]; then
     echo "$panofile already processed, skipping... (override with -a)"
     continue
   fi
 
   # Is there a pto override (second argument)?
-  if [ -n "$2" ]; then
+  if [ -n "${2:-}" ]; then
     PTOTMPL="$2"
   else
     # Detect camera model for each image
-    CAMERAMODEL=`exiftool -s -s -s -Model $panofile`
+    CAMERAMODEL="$(exiftool -s -s -s -Model "$panofile")"
     print_debug "Camera model: $CAMERAMODEL"
     case $CAMERAMODEL in
       SM-C200)
@@ -309,23 +314,23 @@ do
   fi
 
   echo "Processing panofile: $panofile"
-  process_panorama $panofile $OUTNAMEFULL $PTOTMPL
+  process_panorama "$panofile" "$OUTNAMEFULL" "$PTOTMPL"
 
   if [ ! -z "${REMOVESOURCE+x}" ]; then
     echo "Removing: $panofile"
-    rm $panofile
+    rm -- "$panofile"
   fi
 done
 
 if [ "$CREATEGALLERY" == "yes" ]; then
   # This could be a bit more elegant, but this is the easiest
-  cd $GALLERYDIR
-  COUNT=`cat $GALLERYFILELIST | wc -l`
+  cd -- "$GALLERYDIR"
+  COUNT="$(wc -l < "$GALLERYFILELIST")"
   echo "Updating gallery file list, old file count: $COUNT"
-  find data -type f -iname "*.jpg" -o -iname "*.jpeg" -o -iname "*.mp4" > $GALLERYFILELIST
-  COUNT=`cat $GALLERYFILELIST | wc -l`
+  find data -type f \( -iname "*.jpg" -o -iname "*.jpeg" -o -iname "*.mp4" \) > "$GALLERYFILELIST"
+  COUNT="$(wc -l < "$GALLERYFILELIST")"
   echo "New file count: $COUNT"
-  cd ..
+  cd -- ..
 fi
 
 # Inform user about the result

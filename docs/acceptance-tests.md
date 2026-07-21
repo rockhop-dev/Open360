@@ -147,3 +147,25 @@ Run:
 - runtime assets, manifest and thumbnails are written under the data root;
 - the HTTP server exposes the gallery runtime only;
 - application files, originals and logs return HTTP 404.
+
+---
+
+## Atomic stitching smoke test
+
+Status: AUTOMATED
+
+Run:
+
+~~~bash
+./tests/smoke-atomic-stitching
+~~~
+
+### Expected result
+
+- paths containing spaces are processed correctly;
+- a simulated blend failure leaves no final panorama;
+- temporary workspaces and locks are removed after failure and success;
+- an active lock prevents duplicate concurrent stitching;
+- a stale lock is recovered safely;
+- a completed panorama is validated before atomic finalisation;
+- failed and successful jobs retain separate diagnostic logs.
