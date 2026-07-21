@@ -7,6 +7,15 @@ SCRIPT_DIR="$(
     pwd -P
 )"
 
+# Keep --version independent from configuration loading.
+if [[ $# -eq 1 && "$1" == "--version" ]]; then
+    OPEN360_SKIP_CONFIG=yes
+    # shellcheck source=../lib/open360-common.sh
+    source "$SCRIPT_DIR/../lib/open360-common.sh" || exit 1
+    open360_print_version
+    exit 0
+fi
+
 # shellcheck source=../lib/open360-common.sh
 source "$SCRIPT_DIR/../lib/open360-common.sh" || exit 1
 

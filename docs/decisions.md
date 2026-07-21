@@ -318,6 +318,11 @@ marker. Upgrades preserve existing configuration and user data. The
 uninstaller removes application files and recognised launchers but does not
 delete the archive or configuration.
 
+Custom installation paths must keep the replaceable application tree separate
+from the durable data root. Configuration and command-launcher directories may
+not be placed inside the application root. The installer rejects overlapping
+layouts before writing anything.
+
 ### Reason
 
 Open360 must support safe upgrades without requiring administrator access or

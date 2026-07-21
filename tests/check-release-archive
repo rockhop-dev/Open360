@@ -1,0 +1,301 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+usage() {
+    cat <<USAGE
+Usage: $(basename "$0") [--quick] ARCHIVE [EXPECTED_VERSION]
+
+Validate an Open360 .tar.gz source release in an isolated directory.
+The archive is checked for safe paths, required files, generated or private
+content, version consistency and syntax. The default full check also runs the
+complete smoke-test suite; --quick skips only those smoke tests.
+USAGE
+}
+
+fail() {
+    echo "Open360 release check: $*" >&2
+    exit 1
+}
+
+QUICK="no"
+if [[ "${1:-}" == "--quick" ]]; then
+    QUICK="yes"
+    shift
+fi
+
+[[ $# -ge 1 && $# -le 2 ]] || {
+    usage >&2
+    exit 1
+}
+
+ARCHIVE="$1"
+EXPECTED_VERSION="${2:-}"
+
+[[ -f "$ARCHIVE" ]] || fail "archive not found: $ARCHIVE"
+command -v tar >/dev/null 2>&1 || fail "tar is required"
+command -v python3 >/dev/null 2>&1 || fail "Python 3 is required"
+
+TEST_ROOT="$(mktemp -d)"
+LISTING="$TEST_ROOT/archive.list"
+
+clean_up() {
+    rm -rf -- "$TEST_ROOT"
+}
+trap clean_up EXIT
+
+tar -tzf "$ARCHIVE" > "$LISTING" ||
+    fail "could not read archive"
+
+TOP_LEVEL="$(python3 - "$LISTING" <<'PYEOF'
+from pathlib import PurePosixPath
+import sys
+
+lines = open(sys.argv[1], encoding="utf-8").read().splitlines()
+if not lines:
+    raise SystemExit("archive is empty")
+
+roots: set[str] = set()
+seen: set[str] = set()
+for raw in lines:
+    if not raw:
+        continue
+    path = PurePosixPath(raw)
+    if path.is_absolute():
+        raise SystemExit(f"absolute archive path: {raw}")
+    if ".." in path.parts:
+        raise SystemExit(f"parent traversal in archive path: {raw}")
+    if not path.parts:
+        continue
+    roots.add(path.parts[0])
+    if raw in seen:
+        raise SystemExit(f"duplicate archive entry: {raw}")
+    seen.add(raw)
+
+if len(roots) != 1:
+    raise SystemExit(
+        "archive must contain exactly one top-level directory: "
+        + ", ".join(sorted(roots))
+    )
+
+print(next(iter(roots)))
+PYEOF
+)" || fail "archive path validation failed"
+
+tar --no-same-owner -xzf "$ARCHIVE" -C "$TEST_ROOT" ||
+    fail "could not extract archive"
+
+RELEASE_ROOT="$TEST_ROOT/$TOP_LEVEL"
+[[ -d "$RELEASE_ROOT" ]] || fail "top-level directory was not extracted"
+
+required_paths=(
+    VERSION
+    LICENSE
+    THIRD_PARTY_NOTICES.md
+    README.md
+    CHANGELOG.md
+    install.sh
+    uninstall.sh
+    bin/open360
+    bin/open360-config
+    bin/open360-gallery
+    bin/open360-mount
+    bin/open360-status
+    bin/open360-stitch
+    bin/open360-sync
+    bin/open360-view
+    config/open360.example.toml
+    docs/installation.md
+    docs/releasing.md
+    gallery/index.html
+    gallery/jscss/COPYING
+    gallery/jscss/open360.css
+    gallery/jscss/open360.js
+    gallery/jscss/pannellum.css
+    gallery/jscss/pannellum.js
+    lib/open360-common.sh
+    open360lib/config.py
+    open360lib/version.py
+    providers/filesystem
+    providers/linux-gvfs
+    tests/check-release-archive
+    tests/smoke-atomic-stitching
+    tests/smoke-filesystem-provider
+    tests/smoke-gallery-isolation
+    tests/smoke-installer-boundaries
+    tests/smoke-user-install
+    vendor/gear360pano/LICENSE
+    vendor/gear360pano/gear360pano.sh
+    vendor/gear360pano/gear360sm-r210.pto
+)
+
+for relative in "${required_paths[@]}"; do
+    [[ -e "$RELEASE_ROOT/$relative" ]] ||
+        fail "required release path is missing: $relative"
+done
+
+VERSION="$(<"$RELEASE_ROOT/VERSION")"
+VERSION="${VERSION//$'\r'/}"
+VERSION="${VERSION//$'\n'/}"
+[[ -n "$VERSION" ]] || fail "VERSION is empty"
+
+if [[ -n "$EXPECTED_VERSION" && "$VERSION" != "$EXPECTED_VERSION" ]]; then
+    fail "archive version is $VERSION, expected $EXPECTED_VERSION"
+fi
+
+[[ "$TOP_LEVEL" == "open360-v$VERSION" ]] ||
+    fail "top-level directory must be open360-v$VERSION (found $TOP_LEVEL)"
+
+grep -Fq 'Copyright (c) 2026 Rockhop' "$RELEASE_ROOT/LICENSE" ||
+    fail "Open360 copyright notice is missing"
+grep -Fq '## gear360pano' "$RELEASE_ROOT/THIRD_PARTY_NOTICES.md" ||
+    fail "gear360pano attribution is missing"
+grep -Fq '## Pannellum' "$RELEASE_ROOT/THIRD_PARTY_NOTICES.md" ||
+    fail "Pannellum attribution is missing"
+
+executable_paths=(
+    install.sh
+    uninstall.sh
+    bin/open360
+    bin/open360-config
+    bin/open360-gallery
+    bin/open360-mount
+    bin/open360-status
+    bin/open360-stitch
+    bin/open360-sync
+    bin/open360-view
+    providers/filesystem
+    providers/linux-gvfs
+    tests/check-release-archive
+    tests/smoke-atomic-stitching
+    tests/smoke-filesystem-provider
+    tests/smoke-gallery-isolation
+    tests/smoke-installer-boundaries
+    tests/smoke-user-install
+)
+
+for relative in "${executable_paths[@]}"
+do
+    [[ -x "$RELEASE_ROOT/$relative" ]] ||
+        fail "release command is not executable: $relative"
+done
+
+forbidden_patterns=(
+    '/.git/'
+    '/.git$'
+    '/__pycache__/'
+    '.pyc$'
+    '/originals/'
+    '/panoramas/'
+    '/logs/'
+    '/imported-files.tsv$'
+    '/gallery/gallery.json$'
+    '/gallery/filelist.txt$'
+    '/gallery/thumbnails/'
+    '/gallery/data$'
+    '/config.toml$'
+)
+
+for pattern in "${forbidden_patterns[@]}"; do
+    if grep -Eq "$pattern" "$LISTING"; then
+        fail "archive contains forbidden generated or private content matching: $pattern"
+    fi
+done
+
+BROKEN_CONFIG="$TEST_ROOT/intentionally-invalid-config.toml"
+printf '[broken\n' > "$BROKEN_CONFIG"
+
+commands=(
+    open360
+    open360-config
+    open360-gallery
+    open360-mount
+    open360-status
+    open360-stitch
+    open360-sync
+    open360-view
+)
+
+for command_name in "${commands[@]}"; do
+    output="$(
+        OPEN360_CONFIG="$BROKEN_CONFIG"             "$RELEASE_ROOT/bin/$command_name" --version
+    )"
+    [[ "$output" == "Open360 $VERSION" ]] ||
+        fail "$command_name reported inconsistent version: $output"
+done
+
+[[ "$("$RELEASE_ROOT/install.sh" --version)" == "Open360 $VERSION" ]] ||
+    fail "installer reported an inconsistent version"
+[[ "$("$RELEASE_ROOT/uninstall.sh" --version)" == "Open360 $VERSION" ]] ||
+    fail "uninstaller reported an inconsistent version"
+
+bash_paths=(
+    bin/open360
+    bin/open360-mount
+    bin/open360-status
+    bin/open360-stitch
+    bin/open360-sync
+    bin/open360-view
+    lib/open360-common.sh
+    providers/filesystem
+    providers/linux-gvfs
+    install.sh
+    uninstall.sh
+    tests/check-release-archive
+    tests/smoke-atomic-stitching
+    tests/smoke-filesystem-provider
+    tests/smoke-gallery-isolation
+    tests/smoke-installer-boundaries
+    tests/smoke-user-install
+    vendor/gear360pano/gear360pano.sh
+)
+
+for file in "${bash_paths[@]}"
+do
+    bash -n "$RELEASE_ROOT/$file" ||
+        fail "Bash syntax check failed: $file"
+done
+
+python3 - "$RELEASE_ROOT" <<'PYEOF'
+from pathlib import Path
+import sys
+
+root = Path(sys.argv[1])
+for relative in (
+    "bin/open360-config",
+    "bin/open360-gallery",
+    "open360lib/config.py",
+    "open360lib/version.py",
+):
+    path = root / relative
+    compile(path.read_text(encoding="utf-8"), str(path), "exec")
+PYEOF
+
+if command -v node >/dev/null 2>&1; then
+    node --check "$RELEASE_ROOT/gallery/jscss/open360.js" >/dev/null
+fi
+
+if [[ "$QUICK" != "yes" ]]; then
+    (
+        cd "$RELEASE_ROOT"
+        ./tests/smoke-filesystem-provider
+        ./tests/smoke-gallery-isolation
+        ./tests/smoke-atomic-stitching
+        ./tests/smoke-installer-boundaries
+        ./tests/smoke-user-install
+    )
+fi
+
+if [[ "$QUICK" == "yes" ]]; then
+    test_summary="Verified archive safety, release contents, version consistency and syntax."
+else
+    test_summary="Verified archive safety, release contents, version consistency and smoke tests."
+fi
+
+cat <<PASS
+Open360 release archive check: PASS
+Archive: $ARCHIVE
+Version: $VERSION
+Root:    $TOP_LEVEL
+$test_summary
+PASS

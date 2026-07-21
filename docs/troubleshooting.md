@@ -1,10 +1,37 @@
 # Open360 Troubleshooting
 
-Start with:
+Start with the installed command:
 
 ~~~bash
-./bin/open360-status
+open360-status
 ~~~
+
+From a source checkout, use `./bin/open360-status` instead.
+
+## Status reports missing core commands
+
+Open360 does not bundle Hugin, Enblend, ExifTool or ImageMagick. Install the
+missing command through the Linux distribution's package manager, then run
+`open360-status` again.
+
+The connected-camera provider needs `gio` and a working GVFS MTP backend.
+`lsusb` and `lsof` improve connection and ownership diagnostics. None of those
+GVFS-specific commands are required when importing from an SD card or ordinary
+folder through the filesystem provider.
+
+## Gallery runtime says `NOT GENERATED YET`
+
+This is normal on a fresh installation with no generated gallery. Run one of:
+
+~~~bash
+open360
+open360-gallery
+open360-view
+~~~
+
+If the status says `MISSING OR INCOMPLETE` instead, a partial gallery runtime
+exists or panoramas are present without a usable manifest. Run
+`open360-gallery` and review its error output.
 
 ## Camera connected but cannot be mounted
 
@@ -120,6 +147,10 @@ The gallery should open at:
 ~~~text
 http://127.0.0.1:8000/
 ~~~
+
+The built-in server has no authentication or HTTPS. Keep it bound to localhost
+unless generated panoramas are intentionally being shared on a trusted network.
+Open360 prints a warning when the configured host is not a loopback address.
 
 ## Port 8000 is already in use
 

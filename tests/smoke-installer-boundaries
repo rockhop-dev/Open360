@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+REPO_ROOT="$(
+    cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." >/dev/null 2>&1 &&
+    pwd -P
+)"
+TEST_ROOT="$(mktemp -d)"
+
+clean_up() {
+    rm -rf -- "$TEST_ROOT"
+}
+trap clean_up EXIT
+
+fail() {
+    echo "Open360 installer-boundary smoke test: $*" >&2
+    exit 1
+}
+
+expect_layout_refusal() {
+    local name="$1"
+    local expected_message="$2"
+    local app_root="$3"
+    local bin_dir="$4"
+    local data_root="$5"
+    local config_path="$6"
+    local output="$TEST_ROOT/$name.out"
+    local status
+
+    set +e
+    HOME="$TEST_ROOT/home" \
+        "$REPO_ROOT/install.sh" \
+        --app-root "$app_root" \
+        --bin-dir "$bin_dir" \
+        --data-root "$data_root" \
+        --config "$config_path" \
+        > "$output" 2>&1
+    status=$?
+    set -e
+
+    (( status != 0 )) ||
+        fail "unsafe layout was accepted: $name"
+    grep -Fq "$expected_message" "$output" ||
+        fail "unsafe layout gave the wrong explanation: $name"
+    [[ ! -e "$app_root" ]] ||
+        fail "unsafe layout created an application tree: $name"
+}
+
+BOUNDARY_ROOT="$TEST_ROOT/unsafe layout checks"
+
+expect_layout_refusal \
+    same-root \
+    "application root and data root must not overlap" \
+    "$BOUNDARY_ROOT/shared" \
+    "$BOUNDARY_ROOT/bin-a" \
+    "$BOUNDARY_ROOT/shared" \
+    "$BOUNDARY_ROOT/config-a.toml"
+
+expect_layout_refusal \
+    root-data \
+    "application root and data root must not overlap" \
+    "$BOUNDARY_ROOT/app-root-data" \
+    "$BOUNDARY_ROOT/bin-root-data" \
+    "/" \
+    "$BOUNDARY_ROOT/config-root-data.toml"
+
+expect_layout_refusal \
+    nested-data \
+    "application root and data root must not overlap" \
+    "$BOUNDARY_ROOT/app-b" \
+    "$BOUNDARY_ROOT/bin-b" \
+    "$BOUNDARY_ROOT/app-b/user-data" \
+    "$BOUNDARY_ROOT/config-b.toml"
+
+expect_layout_refusal \
+    nested-config \
+    "configuration file must not be inside the application root" \
+    "$BOUNDARY_ROOT/app-c" \
+    "$BOUNDARY_ROOT/bin-c" \
+    "$BOUNDARY_ROOT/data-c" \
+    "$BOUNDARY_ROOT/app-c/config.toml"
+
+expect_layout_refusal \
+    nested-bin \
+    "launcher directory must not be inside the application root" \
+    "$BOUNDARY_ROOT/app-d" \
+    "$BOUNDARY_ROOT/app-d/bin" \
+    "$BOUNDARY_ROOT/data-d" \
+    "$BOUNDARY_ROOT/config-d.toml"
+
+expect_layout_refusal \
+    source-overlap \
+    "application root must not overlap the source directory" \
+    "$REPO_ROOT/nested-install" \
+    "$BOUNDARY_ROOT/bin-e" \
+    "$BOUNDARY_ROOT/data-e" \
+    "$BOUNDARY_ROOT/config-e.toml"
+
+cat <<'PASS'
+Open360 installer-boundary smoke test: PASS
+Verified application/data separation and protected configuration and launchers.
+Verified that root-level data and source-tree overlap are refused.
+PASS

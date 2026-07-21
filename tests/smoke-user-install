@@ -6,6 +6,7 @@ REPO_ROOT="$(
     cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." >/dev/null 2>&1 &&
     pwd -P
 )"
+EXPECTED_VERSION="$(<"$REPO_ROOT/VERSION")"
 TEST_ROOT="$(mktemp -d)"
 
 clean_up() {
@@ -61,6 +62,15 @@ fail() {
     exit 1
 }
 
+mkdir -p "$FAKE_DEPS"
+for dependency in exiftool nona enblend magick gio lsusb lsof; do
+    cat > "$FAKE_DEPS/$dependency" <<'FAKE_COMMAND'
+#!/usr/bin/env bash
+exit 0
+FAKE_COMMAND
+    chmod +x "$FAKE_DEPS/$dependency"
+done
+
 run_installer
 
 [[ -f "$APP_ROOT/.open360-installation" ]] ||
@@ -75,7 +85,7 @@ run_installer
     fail "originals directory was not created"
 
 version_output="$(HOME="$TEST_HOME" "$BIN_DIR/open360" --version)"
-[[ "$version_output" == "Open360 0.9.3" ]] ||
+[[ "$version_output" == "Open360 $EXPECTED_VERSION" ]] ||
     fail "installed version output was unexpected: $version_output"
 
 resolved_data_root="$(
@@ -84,6 +94,19 @@ resolved_data_root="$(
 [[ "$resolved_data_root" == "$DATA_ROOT" ]] ||
     fail "installed configuration resolved the wrong data root"
 
+# A brand-new installation has no generated gallery yet. That is a normal
+# first-run state rather than a damaged runtime.
+PATH="$FAKE_DEPS:$PATH" \
+HOME="$TEST_HOME" \
+    "$BIN_DIR/open360-status" > "$STATUS_OUTPUT"
+
+grep -q 'Gallery runtime.*NOT GENERATED YET' "$STATUS_OUTPUT" ||
+    fail "fresh status did not recognise the ungenerated gallery"
+grep -q 'Effective provider:.*linux-gvfs' "$STATUS_OUTPUT" ||
+    fail "fresh status did not report the effective provider"
+grep -q 'Overall status: OK' "$STATUS_OUTPUT" ||
+    fail "fresh installed status did not report OK"
+
 HOME="$TEST_HOME" "$BIN_DIR/open360-gallery" >/dev/null
 
 [[ -f "$DATA_ROOT/gallery/gallery.json" ]] ||
@@ -91,22 +114,14 @@ HOME="$TEST_HOME" "$BIN_DIR/open360-gallery" >/dev/null
 [[ ! -e "$APP_ROOT/gallery/gallery.json" ]] ||
     fail "installed gallery wrote runtime data into the application root"
 
-mkdir -p "$FAKE_DEPS"
-for dependency in exiftool nona enblend magick gio lsusb lsof; do
-    cat > "$FAKE_DEPS/$dependency" <<'FAKE_COMMAND'
-#!/usr/bin/env bash
-exit 0
-FAKE_COMMAND
-    chmod +x "$FAKE_DEPS/$dependency"
-done
-
 PATH="$FAKE_DEPS:$PATH" \
 HOME="$TEST_HOME" \
     "$BIN_DIR/open360-status" > "$STATUS_OUTPUT"
 
 grep -q 'Git repository:.*not present (installed release)' "$STATUS_OUTPUT" ||
     fail "installed status still required a Git repository"
-
+grep -q 'Gallery runtime.*OK' "$STATUS_OUTPUT" ||
+    fail "generated gallery runtime was not reported as healthy"
 grep -q 'Overall status: OK' "$STATUS_OUTPUT" ||
     fail "installed status did not report an otherwise complete release"
 
@@ -153,7 +168,7 @@ grep -q '^echo unrelated$' "$BIN_DIR/open360" ||
 cat <<'PASS'
 Open360 user-install smoke test: PASS
 Verified installation and upgrade with paths containing spaces.
-Verified version reporting, isolated gallery data and safe uninstall.
-Verified that configuration and user data are preserved.
+Verified first-run diagnostics, version reporting and isolated gallery data.
+Verified safe uninstall and preservation of configuration and user data.
 Verified that unrelated command launchers are never overwritten.
 PASS

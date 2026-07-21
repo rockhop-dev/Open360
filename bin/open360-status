@@ -7,6 +7,15 @@ SCRIPT_DIR="$(
     pwd -P
 )"
 
+# Keep --version independent from configuration loading.
+if [[ $# -eq 1 && "$1" == "--version" ]]; then
+    OPEN360_SKIP_CONFIG=yes
+    # shellcheck source=../lib/open360-common.sh
+    source "$SCRIPT_DIR/../lib/open360-common.sh" || exit 1
+    open360_print_version
+    exit 0
+fi
+
 # shellcheck source=../lib/open360-common.sh
 source "$SCRIPT_DIR/../lib/open360-common.sh" || exit 1
 
@@ -35,6 +44,15 @@ GVFS_PROVIDER="$OPEN360_APP_ROOT/providers/linux-gvfs"
 FILESYSTEM_PROVIDER="$OPEN360_APP_ROOT/providers/filesystem"
 
 USB_ID="04e8:6860"
+
+EFFECTIVE_SOURCE_PROVIDER="$OPEN360_SOURCE_PROVIDER"
+if [[ "$EFFECTIVE_SOURCE_PROVIDER" == "auto" ]]; then
+    if [[ -n "$OPEN360_SOURCE_PATH" ]]; then
+        EFFECTIVE_SOURCE_PROVIDER="filesystem"
+    else
+        EFFECTIVE_SOURCE_PROVIDER="linux-gvfs"
+    fi
+fi
 
 problems=0
 
@@ -113,14 +131,16 @@ count_unstitched() {
     echo "$missing"
 }
 
-camera_connected="no"
+camera_connected="unknown"
 camera_mounted="no"
-camera_owner="none"
+camera_owner="unknown"
 camera_path="—"
 
 usb_line=""
 
 if command -v lsusb >/dev/null 2>&1; then
+    camera_connected="no"
+    camera_owner="none"
     usb_line="$(lsusb -d "$USB_ID" 2>/dev/null | head -n 1)"
 fi
 
@@ -146,6 +166,8 @@ if [[ -n "$usb_line" ]]; then
         )"
 
         [[ -n "$camera_owner" ]] || camera_owner="none"
+    elif ! command -v lsof >/dev/null 2>&1; then
+        camera_owner="unknown (lsof missing)"
     fi
 fi
 
@@ -155,7 +177,7 @@ then
     camera_mounted="yes"
     camera_path="$mounted_path"
 
-    if [[ "$camera_owner" == "none" ]]; then
+    if [[ "$camera_owner" == "none" || "$camera_owner" == unknown* ]]; then
         camera_owner="GVFS"
     fi
 fi
@@ -187,6 +209,7 @@ row "Gallery runtime:" "$OPEN360_GALLERY_DIR"
 row "Configuration:" "$(open360_config_get config.path)"
 row "Config loaded:" "$(open360_config_get config.loaded)"
 row "Source provider:" "$OPEN360_SOURCE_PROVIDER"
+row "Effective provider:" "$EFFECTIVE_SOURCE_PROVIDER"
 
 if [[ -n "$OPEN360_SOURCE_PATH" ]]; then
     row "Source path:" "$OPEN360_SOURCE_PATH"
@@ -248,25 +271,54 @@ for component in "${components[@]}"; do
     fi
 done
 
+gallery_runtime_complete="no"
+gallery_runtime_present="no"
+
 if [[ -f "$GALLERY_DIR/index.html" &&
       -f "$GALLERY_DIR/jscss/open360.js" &&
       -f "$GALLERY_MANIFEST" ]]; then
+    gallery_runtime_complete="yes"
+fi
+
+if [[ -e "$GALLERY_DIR/index.html" ||
+      -e "$GALLERY_DIR/jscss" ||
+      -e "$GALLERY_MANIFEST" ||
+      -e "$GALLERY_DIR/thumbnails" ||
+      -e "$GALLERY_DIR/data" ||
+      -L "$GALLERY_DIR/data" ]]; then
+    gallery_runtime_present="yes"
+fi
+
+if [[ "$gallery_runtime_complete" == "yes" ]]; then
     row "Gallery runtime" "OK"
+
+    if [[ -L "$GALLERY_DIR/data" ]]; then
+        if [[ -d "$GALLERY_DIR/data" ]]; then
+            row "gallery/data link" "OK"
+        else
+            row "gallery/data link" "BROKEN"
+            problems=$((problems + 1))
+        fi
+    else
+        row "gallery/data link" "MISSING"
+        problems=$((problems + 1))
+    fi
+elif [[ "$gallery_runtime_present" == "no" && "$panorama_count" == "0" ]]; then
+    row "Gallery runtime" "NOT GENERATED YET"
+    row "gallery/data link" "NOT GENERATED YET"
 else
     row "Gallery runtime" "MISSING OR INCOMPLETE"
     problems=$((problems + 1))
-fi
 
-if [[ -L "$GALLERY_DIR/data" ]]; then
-    if [[ -d "$GALLERY_DIR/data" ]]; then
+    if [[ -L "$GALLERY_DIR/data" && -d "$GALLERY_DIR/data" ]]; then
         row "gallery/data link" "OK"
-    else
+    elif [[ -L "$GALLERY_DIR/data" ]]; then
         row "gallery/data link" "BROKEN"
         problems=$((problems + 1))
+    else
+        row "gallery/data link" "MISSING"
+        problems=$((problems + 1))
     fi
-else
-    row "gallery/data link" "MISSING"
-    problems=$((problems + 1))
 fi
 
 echo
@@ -312,24 +364,58 @@ else
 fi
 
 echo
-echo "Linux GVFS provider"
-echo "-------------------"
+echo "Source provider readiness"
+echo "-------------------------"
 
-gvfs_ready="yes"
-for command_name in gio lsusb lsof; do
-    if command -v "$command_name" >/dev/null 2>&1; then
-        row "$command_name" "OK"
-    else
-        row "$command_name" "MISSING (camera provider only)"
-        gvfs_ready="no"
-    fi
-done
+case "$EFFECTIVE_SOURCE_PROVIDER" in
+    filesystem)
+        row "Provider:" "filesystem"
 
-if [[ "$gvfs_ready" == "yes" ]]; then
-    row "Provider readiness:" "READY"
-else
-    row "Provider readiness:" "UNAVAILABLE"
-fi
+        if [[ -z "$OPEN360_SOURCE_PATH" ]]; then
+            row "Provider readiness:" "UNAVAILABLE (source path not configured)"
+            problems=$((problems + 1))
+        elif [[ ! -x "$FILESYSTEM_PROVIDER" ]]; then
+            row "Provider readiness:" "UNAVAILABLE (provider command missing)"
+            problems=$((problems + 1))
+        else
+            row "Provider readiness:" "READY"
+
+            if resolved_source="$($FILESYSTEM_PROVIDER "$OPEN360_SOURCE_PATH" 2>/dev/null)"; then
+                row "Source availability:" "AVAILABLE"
+                row "Resolved media:" "$resolved_source"
+            else
+                row "Source availability:" "NOT PRESENT OR NOT READY"
+            fi
+        fi
+        ;;
+
+    linux-gvfs)
+        row "Provider:" "linux-gvfs"
+
+        if command -v gio >/dev/null 2>&1; then
+            row "gio" "OK"
+            row "Provider readiness:" "READY"
+        else
+            row "gio" "MISSING (required)"
+            row "Provider readiness:" "UNAVAILABLE"
+            problems=$((problems + 1))
+        fi
+
+        for command_name in lsusb lsof; do
+            if command -v "$command_name" >/dev/null 2>&1; then
+                row "$command_name" "OK (diagnostic)"
+            else
+                row "$command_name" "MISSING (diagnostic only)"
+            fi
+        done
+        ;;
+
+    *)
+        row "Provider:" "$EFFECTIVE_SOURCE_PROVIDER"
+        row "Provider readiness:" "UNKNOWN"
+        problems=$((problems + 1))
+        ;;
+esac
 
 echo
 if command -v xdg-open >/dev/null 2>&1; then

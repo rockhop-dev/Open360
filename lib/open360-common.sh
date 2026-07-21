@@ -35,6 +35,12 @@ open360_print_version() {
     printf 'Open360 %s\n' "$OPEN360_VERSION"
 }
 
+# Version reporting must remain available even when configuration is missing or
+# invalid. Entry points set OPEN360_SKIP_CONFIG for their --version fast path.
+if [[ "${OPEN360_SKIP_CONFIG:-no}" == "yes" ]]; then
+    return 0 2>/dev/null || exit 0
+fi
+
 OPEN360_CONFIG_COMMAND="$OPEN360_APP_ROOT/bin/open360-config"
 
 if [[ ! -x "$OPEN360_CONFIG_COMMAND" ]]; then

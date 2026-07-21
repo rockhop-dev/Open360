@@ -2,6 +2,19 @@
 
 All notable changes to Open360 are recorded here.
 
+## 1.0.0-rc1
+
+- Prepare the first public Linux release candidate.
+- Keep `--version` available even when user configuration is invalid.
+- Make fresh-install diagnostics distinguish an ungenerated gallery from a fault.
+- Report the effective source provider and validate provider readiness.
+- Distinguish required provider commands from optional camera diagnostics.
+- Reject installer layouts that could place user data, configuration or launchers inside the replaceable application tree.
+- Warn clearly when the unauthenticated gallery server is bound beyond localhost.
+- Add release-archive validation and a final installed-camera acceptance checklist.
+- Remove the legacy tracked `gallery/data` symlink from source releases.
+- Clarify current still-photo and video-support boundaries.
+
 ## 0.9.3
 
 - Add the Open360 MIT licence under the Rockhop name.
