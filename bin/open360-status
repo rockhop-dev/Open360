@@ -2,11 +2,17 @@
 
 set -uo pipefail
 
-OPEN360_ROOT="${OPEN360_ROOT:-$HOME/Projects/Open360}"
+SCRIPT_DIR="$(
+    cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 &&
+    pwd -P
+)"
 
-ORIGINALS_DIR="$OPEN360_ROOT/originals"
-PANORAMAS_DIR="$OPEN360_ROOT/panoramas"
-GALLERY_DIR="$OPEN360_ROOT/gallery"
+# shellcheck source=../lib/open360-common.sh
+source "$SCRIPT_DIR/../lib/open360-common.sh" || exit 1
+
+ORIGINALS_DIR="$OPEN360_ORIGINALS_DIR"
+PANORAMAS_DIR="$OPEN360_PANORAMAS_DIR"
+GALLERY_DIR="$OPEN360_APP_ROOT/gallery"
 GALLERY_FILELIST="$GALLERY_DIR/filelist.txt"
 GVFS_ROOT="/run/user/$(id -u)/gvfs"
 
@@ -164,6 +170,13 @@ echo "Open360 status"
 echo "=============="
 echo
 
+row "Application root:" "$OPEN360_APP_ROOT"
+row "Data root:" "$OPEN360_DATA_ROOT"
+row "Configuration:" "$(open360_config_get config.path)"
+row "Config loaded:" "$(open360_config_get config.loaded)"
+
+echo
+
 row "Camera connected:" "$camera_connected"
 row "Camera mounted:" "$camera_mounted"
 row "MTP owner:" "$camera_owner"
@@ -186,6 +199,9 @@ echo "------------------"
 
 components=(
     "bin/open360"
+    "bin/open360-config"
+    "lib/open360-common.sh"
+    "open360lib/config.py"
     "bin/open360-mount"
     "bin/open360-sync"
     "bin/open360-stitch"
@@ -199,7 +215,7 @@ components=(
 )
 
 for component in "${components[@]}"; do
-    if [[ -e "$OPEN360_ROOT/$component" ]]; then
+    if [[ -e "$OPEN360_APP_ROOT/$component" ]]; then
         row "$component" "OK"
     else
         row "$component" "MISSING"
@@ -254,14 +270,14 @@ echo
 echo "Version control"
 echo "---------------"
 
-if git -C "$OPEN360_ROOT" rev-parse --is-inside-work-tree \
+if git -C "$OPEN360_APP_ROOT" rev-parse --is-inside-work-tree \
     >/dev/null 2>&1; then
 
-    branch="$(git -C "$OPEN360_ROOT" branch --show-current)"
-    revision="$(git -C "$OPEN360_ROOT" describe \
+    branch="$(git -C "$OPEN360_APP_ROOT" branch --show-current)"
+    revision="$(git -C "$OPEN360_APP_ROOT" describe \
         --tags --always --dirty 2>/dev/null)"
 
-    if [[ -n "$(git -C "$OPEN360_ROOT" status --porcelain)" ]]; then
+    if [[ -n "$(git -C "$OPEN360_APP_ROOT" status --porcelain)" ]]; then
         working_tree="modified"
     else
         working_tree="clean"

@@ -1,0 +1,17 @@
+# Open360 user configuration
+#
+# Copy this file to:
+#   ~/.config/open360/config.toml
+#
+# Every setting is optional. With no configuration file, Open360 keeps
+# using the repository directory for both application files and data.
+
+[storage]
+# Put imported originals, panoramas, logs and the import manifest here.
+# Tilde and environment-variable expansion are supported.
+# root = "~/Pictures/Open360"
+
+[viewer]
+# host = "127.0.0.1"
+# port = 8000
+# auto_open = true

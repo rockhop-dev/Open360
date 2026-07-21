@@ -12,18 +12,19 @@ from pathlib import Path
 from typing import Any
 
 
-def project_root() -> Path:
-    configured = os.environ.get("OPEN360_ROOT")
+APP_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(APP_ROOT))
 
-    if configured:
-        return Path(configured).expanduser().resolve()
+from open360lib.config import ConfigError, load_config
 
-    return Path(__file__).resolve().parents[1]
+try:
+    CONFIG = load_config(default_app_root=APP_ROOT)
+except ConfigError as error:
+    print(f"Open360 gallery: {error}", file=sys.stderr)
+    raise SystemExit(1)
 
-
-ROOT = project_root()
-PANORAMAS_DIR = ROOT / "panoramas"
-GALLERY_DIR = ROOT / "gallery"
+PANORAMAS_DIR = CONFIG.panoramas_dir
+GALLERY_DIR = CONFIG.app_root / "gallery"
 THUMBNAILS_DIR = GALLERY_DIR / "thumbnails"
 
 MANIFEST_PATH = GALLERY_DIR / "gallery.json"
@@ -46,6 +47,27 @@ def require_command(command: str) -> str:
         fail(f"required command not found: {command}")
 
     return path
+
+
+
+
+def ensure_data_link() -> None:
+    link = GALLERY_DIR / "data"
+    target = PANORAMAS_DIR
+
+    if link.is_symlink():
+        try:
+            if link.resolve() == target.resolve():
+                return
+        except OSError:
+            pass
+        link.unlink()
+    elif link.exists():
+        fail(f"gallery data path exists and is not a symlink: {link}")
+
+    link.parent.mkdir(parents=True, exist_ok=True)
+    relative_target = os.path.relpath(target, start=link.parent)
+    link.symlink_to(relative_target, target_is_directory=True)
 
 
 def find_panoramas() -> list[Path]:
@@ -244,7 +266,9 @@ def build_entry(
 
 def main() -> int:
     GALLERY_DIR.mkdir(parents=True, exist_ok=True)
+    PANORAMAS_DIR.mkdir(parents=True, exist_ok=True)
     THUMBNAILS_DIR.mkdir(parents=True, exist_ok=True)
+    ensure_data_link()
 
     panoramas = find_panoramas()
     metadata_by_file = read_metadata(panoramas)

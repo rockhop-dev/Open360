@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+APP_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(APP_ROOT))
+
+from open360lib.config import ConfigError, config_value, load_config
+
+
+def parser() -> argparse.ArgumentParser:
+    result = argparse.ArgumentParser(
+        description="Read Open360's resolved configuration."
+    )
+    subparsers = result.add_subparsers(dest="command", required=True)
+
+    get_parser = subparsers.add_parser("get", help="print one value")
+    get_parser.add_argument("key")
+
+    subparsers.add_parser("show", help="show all resolved values")
+    return result
+
+
+def main() -> int:
+    args = parser().parse_args()
+
+    try:
+        config = load_config(default_app_root=APP_ROOT)
+
+        if args.command == "get":
+            print(config_value(config, args.key))
+            return 0
+
+        rows = (
+            ("Application root", config.app_root),
+            ("Data root", config.data_root),
+            ("Originals", config.originals_dir),
+            ("Panoramas", config.panoramas_dir),
+            ("Logs", config.logs_dir),
+            ("Import manifest", config.manifest_path),
+            ("Config file", config.config_path),
+            ("Config loaded", "yes" if config.config_loaded else "no"),
+            ("Viewer host", config.viewer_host),
+            ("Viewer port", config.viewer_port),
+            ("Open browser", "yes" if config.viewer_auto_open else "no"),
+        )
+
+        for label, value in rows:
+            print(f"{label + ':':20} {value}")
+        return 0
+
+    except ConfigError as error:
+        print(f"Open360 configuration: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

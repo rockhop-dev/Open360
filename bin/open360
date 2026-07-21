@@ -2,16 +2,22 @@
 
 set -uo pipefail
 
-OPEN360_ROOT="${OPEN360_ROOT:-$HOME/Projects/Open360}"
+SCRIPT_DIR="$(
+    cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 &&
+    pwd -P
+)"
 
-MOUNT_COMMAND="$OPEN360_ROOT/bin/open360-mount"
-SYNC_COMMAND="$OPEN360_ROOT/bin/open360-sync"
-STITCH_COMMAND="$OPEN360_ROOT/bin/open360-stitch"
-GALLERY_COMMAND="$OPEN360_ROOT/bin/open360-gallery"
+# shellcheck source=../lib/open360-common.sh
+source "$SCRIPT_DIR/../lib/open360-common.sh" || exit 1
 
-ORIGINALS_DIR="$OPEN360_ROOT/originals"
-PANORAMAS_DIR="$OPEN360_ROOT/panoramas"
-LOG_DIR="$OPEN360_ROOT/logs"
+MOUNT_COMMAND="$OPEN360_APP_ROOT/bin/open360-mount"
+SYNC_COMMAND="$OPEN360_APP_ROOT/bin/open360-sync"
+STITCH_COMMAND="$OPEN360_APP_ROOT/bin/open360-stitch"
+GALLERY_COMMAND="$OPEN360_APP_ROOT/bin/open360-gallery"
+
+ORIGINALS_DIR="$OPEN360_ORIGINALS_DIR"
+PANORAMAS_DIR="$OPEN360_PANORAMAS_DIR"
+LOG_DIR="$OPEN360_LOG_DIR"
 
 STITCH_ONLY="no"
 MAX_STITCH=0

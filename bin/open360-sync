@@ -2,11 +2,17 @@
 
 set -uo pipefail
 
-OPEN360_ROOT="${OPEN360_ROOT:-$HOME/Projects/Open360}"
+SCRIPT_DIR="$(
+    cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 &&
+    pwd -P
+)"
 
-ORIGINALS_DIR="$OPEN360_ROOT/originals"
-LOG_DIR="$OPEN360_ROOT/logs"
-MANIFEST="$OPEN360_ROOT/imported-files.tsv"
+# shellcheck source=../lib/open360-common.sh
+source "$SCRIPT_DIR/../lib/open360-common.sh" || exit 1
+
+ORIGINALS_DIR="$OPEN360_ORIGINALS_DIR"
+LOG_DIR="$OPEN360_LOG_DIR"
+MANIFEST="$OPEN360_MANIFEST"
 
 GVFS_ROOT="/run/user/$(id -u)/gvfs"
 CAMERA_PATTERN="$GVFS_ROOT/mtp:host=Samsung_SAMSUNG_Tizen_*"
