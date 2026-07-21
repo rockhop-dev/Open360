@@ -15,7 +15,8 @@ GALLERY_COMMAND="$OPEN360_APP_ROOT/bin/open360-gallery"
 HOST="$(open360_config_get viewer.host)"
 PORT="$(open360_config_get viewer.port)"
 AUTO_OPEN="$(open360_config_get viewer.auto_open)"
-URL="http://$HOST:$PORT/gallery/"
+GALLERY_DIR="$OPEN360_GALLERY_DIR"
+URL="http://$HOST:$PORT/"
 SERVER_LOG="$OPEN360_LOG_DIR/viewer.log"
 
 usage() {
@@ -55,7 +56,7 @@ while [[ $# -gt 0 ]]; do
                 die "--port must be between 1 and 65535"
 
             PORT="$2"
-            URL="http://$HOST:$PORT/gallery/"
+            URL="http://$HOST:$PORT/"
             shift 2
             ;;
 
@@ -87,7 +88,7 @@ mkdir -p "$OPEN360_LOG_DIR"
 
 python3 -m http.server "$PORT" \
     --bind "$HOST" \
-    --directory "$OPEN360_APP_ROOT" \
+    --directory "$GALLERY_DIR" \
     > "$SERVER_LOG" 2>&1 &
 
 server_pid=$!

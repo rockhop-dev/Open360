@@ -38,7 +38,7 @@ The new photograph should be:
 3. verified using SHA-256;
 4. placed under its capture-date directory;
 5. stitched into an equirectangular panorama;
-6. added to the gallery file list;
+6. added to the gallery JSON manifest;
 7. viewable interactively in the browser.
 
 ### Observed result
@@ -128,3 +128,22 @@ import stage.
 
 The camera was mounted automatically and the pipeline continued
 successfully.
+
+---
+
+## Gallery runtime isolation smoke test
+
+Status: AUTOMATED
+
+Run:
+
+~~~bash
+./tests/smoke-gallery-isolation
+~~~
+
+### Expected result
+
+- gallery generation succeeds with a read-only application root;
+- runtime assets, manifest and thumbnails are written under the data root;
+- the HTTP server exposes the gallery runtime only;
+- application files, originals and logs return HTTP 404.

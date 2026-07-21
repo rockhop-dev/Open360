@@ -43,7 +43,19 @@ cp -a \
     "$SOURCE_APP_ROOT/lib" \
     "$SOURCE_APP_ROOT/open360lib" \
     "$SOURCE_APP_ROOT/providers" \
+    "$SOURCE_APP_ROOT/gallery" \
     "$TEST_APP_ROOT/"
+
+# The developer checkout may contain ignored runtime files because the
+# backward-compatible default stores gallery data beside the source tree.
+# A packaged application contains only tracked static assets, so remove any
+# copied runtime artefacts before exercising the relocated installation.
+rm -f -- \
+    "$TEST_APP_ROOT/gallery/gallery.json" \
+    "$TEST_APP_ROOT/gallery/filelist.txt"
+rm -rf -- \
+    "$TEST_APP_ROOT/gallery/thumbnails" \
+    "$TEST_APP_ROOT/gallery/data"
 
 # MP4 is supported by the importer but is not sent to the photo stitcher,
 # so the complete pipeline can be exercised without image fixtures.
@@ -119,15 +131,29 @@ grep -q 'Imported:[[:space:]]*0' <<< "$second_output" ||
 manifest_lines="$(wc -l < "$DATA_ROOT/imported-files.tsv")"
 assert_equal "$manifest_lines" "1" "manifest line count after repeat run"
 
-[[ -L "$TEST_APP_ROOT/gallery/data" ]] ||
-    fail "gallery data link was not generated"
+GALLERY_ROOT="$DATA_ROOT/gallery"
+
+[[ -f "$GALLERY_ROOT/index.html" ]] ||
+    fail "gallery runtime assets were not generated under the data root"
+
+[[ -f "$GALLERY_ROOT/gallery.json" ]] ||
+    fail "gallery manifest was not generated under the data root"
+
+[[ -L "$GALLERY_ROOT/data" ]] ||
+    fail "gallery data link was not generated under the data root"
 
 assert_equal \
-    "$(readlink -f "$TEST_APP_ROOT/gallery/data")" \
+    "$(readlink -f "$GALLERY_ROOT/data")" \
     "$DATA_ROOT/panoramas" \
     "gallery data link target"
 
+[[ ! -e "$TEST_APP_ROOT/gallery/gallery.json" ]] ||
+    fail "gallery manifest was written into the application root"
+
+[[ ! -e "$TEST_APP_ROOT/gallery/data" ]] ||
+    fail "gallery data link was written into the application root"
+
 printf '%s\n' \
     'Open360 configuration and filesystem-provider smoke test: PASS' \
-    'Verified a relocated application root and separate data root.' \
+    'Verified a relocated application root and isolated gallery runtime.' \
     'The temporary test installation has been removed.'

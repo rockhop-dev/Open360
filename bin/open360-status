@@ -12,8 +12,8 @@ source "$SCRIPT_DIR/../lib/open360-common.sh" || exit 1
 
 ORIGINALS_DIR="$OPEN360_ORIGINALS_DIR"
 PANORAMAS_DIR="$OPEN360_PANORAMAS_DIR"
-GALLERY_DIR="$OPEN360_APP_ROOT/gallery"
-GALLERY_FILELIST="$GALLERY_DIR/filelist.txt"
+GALLERY_DIR="$OPEN360_GALLERY_DIR"
+GALLERY_MANIFEST="$GALLERY_DIR/gallery.json"
 GVFS_PROVIDER="$OPEN360_APP_ROOT/providers/linux-gvfs"
 FILESYSTEM_PROVIDER="$OPEN360_APP_ROOT/providers/filesystem"
 
@@ -148,8 +148,13 @@ video_count="$(count_videos "$ORIGINALS_DIR")"
 panorama_count="$(count_panoramas)"
 unstitched_count="$(count_unstitched)"
 
-if [[ -f "$GALLERY_FILELIST" ]]; then
-    gallery_count="$(grep -cve '^[[:space:]]*$' "$GALLERY_FILELIST")"
+if [[ -f "$GALLERY_MANIFEST" ]]; then
+    gallery_count="$(
+        sed -nE 's/^[[:space:]]*"count":[[:space:]]*([0-9]+),?[[:space:]]*$/\1/p' \
+            "$GALLERY_MANIFEST" |
+            head -n 1
+    )"
+    [[ -n "$gallery_count" ]] || gallery_count=0
 else
     gallery_count=0
 fi
@@ -160,6 +165,7 @@ echo
 
 row "Application root:" "$OPEN360_APP_ROOT"
 row "Data root:" "$OPEN360_DATA_ROOT"
+row "Gallery runtime:" "$OPEN360_GALLERY_DIR"
 row "Configuration:" "$(open360_config_get config.path)"
 row "Config loaded:" "$(open360_config_get config.loaded)"
 row "Source provider:" "$OPEN360_SOURCE_PROVIDER"
@@ -204,6 +210,7 @@ components=(
     "providers/linux-gvfs"
     "providers/filesystem"
     "tests/smoke-filesystem-provider"
+    "tests/smoke-gallery-isolation"
     "vendor/gear360pano/gear360pano.sh"
     "vendor/gear360pano/gear360sm-r210.pto"
     "gallery/index.html"
@@ -219,6 +226,15 @@ for component in "${components[@]}"; do
         problems=$((problems + 1))
     fi
 done
+
+if [[ -f "$GALLERY_DIR/index.html" &&
+      -f "$GALLERY_DIR/jscss/open360.js" &&
+      -f "$GALLERY_MANIFEST" ]]; then
+    row "Gallery runtime" "OK"
+else
+    row "Gallery runtime" "MISSING OR INCOMPLETE"
+    problems=$((problems + 1))
+fi
 
 if [[ -L "$GALLERY_DIR/data" ]]; then
     if [[ -d "$GALLERY_DIR/data" ]]; then

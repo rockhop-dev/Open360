@@ -102,7 +102,7 @@ Use:
 The gallery should open at:
 
 ~~~text
-http://127.0.0.1:8000/gallery/
+http://127.0.0.1:8000/
 ~~~
 
 ## Port 8000 is already in use
@@ -115,16 +115,17 @@ Choose another port:
 
 ## Panorama exists but is absent from the gallery
 
-Regenerate the file list:
+Regenerate the gallery manifest:
 
 ~~~bash
 ./bin/open360-gallery
 ~~~
 
-Then inspect it:
+Then inspect the resolved gallery runtime and manifest:
 
 ~~~bash
-head gallery/filelist.txt
+GALLERY_DIR="$(./bin/open360-config get storage.gallery)"
+python3 -m json.tool "$GALLERY_DIR/gallery.json" | head -n 40
 ~~~
 
 ## Interrupted import

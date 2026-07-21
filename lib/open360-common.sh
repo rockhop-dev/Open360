@@ -41,6 +41,7 @@ OPEN360_ORIGINALS_DIR="$OPEN360_DATA_ROOT/originals"
 OPEN360_PANORAMAS_DIR="$OPEN360_DATA_ROOT/panoramas"
 OPEN360_LOG_DIR="$OPEN360_DATA_ROOT/logs"
 OPEN360_MANIFEST="$OPEN360_DATA_ROOT/imported-files.tsv"
+OPEN360_GALLERY_DIR="$OPEN360_DATA_ROOT/gallery"
 
 if ! OPEN360_SOURCE_PROVIDER="$(open360_config_get source.provider)"; then
     return 1 2>/dev/null || exit 1
@@ -52,6 +53,7 @@ fi
 
 export OPEN360_APP_ROOT
 export OPEN360_DATA_ROOT
+export OPEN360_GALLERY_DIR
 export OPEN360_SOURCE_PROVIDER
 
 if [[ -n "$OPEN360_SOURCE_PATH" ]]; then

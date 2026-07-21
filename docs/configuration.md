@@ -41,6 +41,7 @@ originals/
 panoramas/
 logs/
 imported-files.tsv
+gallery/
 ```
 
 Relative paths are resolved relative to the configuration file.
@@ -89,6 +90,10 @@ auto_open = true
 
 Keep the default loopback host unless the gallery is intentionally being
 made available to other devices on the network.
+
+The viewer serves only the generated `gallery/` runtime under the data
+root. It does not expose the application tree, originals, logs or import
+manifest.
 
 ## Environment overrides
 

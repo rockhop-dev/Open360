@@ -8,7 +8,8 @@
 # and uses the connected Gear 360 through GIO/GVFS.
 
 [storage]
-# Put imported originals, panoramas, logs and the import manifest here.
+# Put imported originals, panoramas, logs, the import manifest and the
+# generated gallery runtime here.
 # Tilde and environment-variable expansion are supported.
 # root = "~/Pictures/Open360"
 

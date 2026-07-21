@@ -39,6 +39,10 @@ class Open360Config:
     def manifest_path(self) -> Path:
         return self.data_root / "imported-files.tsv"
 
+    @property
+    def gallery_dir(self) -> Path:
+        return self.data_root / "gallery"
+
 
 def _default_config_path() -> Path:
     configured = os.environ.get("OPEN360_CONFIG")
@@ -225,6 +229,7 @@ def config_value(config: Open360Config, key: str) -> str:
         "storage.panoramas": config.panoramas_dir,
         "storage.logs": config.logs_dir,
         "storage.manifest": config.manifest_path,
+        "storage.gallery": config.gallery_dir,
         "config.path": config.config_path,
         "config.loaded": config.config_loaded,
         "viewer.host": config.viewer_host,
