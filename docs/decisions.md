@@ -171,8 +171,33 @@ Use a local Python HTTP server rather than opening `index.html` directly.
 
 ### Reason
 
-The gallery fetches `filelist.txt`. Browser security restrictions often
-block these requests from a `file://` page.
+The gallery fetches `gallery.json` and panoramic image data. Browser
+security restrictions often block these requests from a `file://` page.
+
+
+---
+
+## Isolate the gallery runtime
+
+### Decision
+
+Generate the runnable gallery under the writable data root and serve
+only that directory over HTTP.
+
+Keep the tracked HTML, CSS, JavaScript and Pannellum files in the
+application tree as read-only source assets.
+
+### Reason
+
+Packaged application directories may be read-only. Serving the entire
+application or data root could also expose source files, originals, logs
+or the import manifest.
+
+### Consequence
+
+`open360-gallery` copies the required static assets into the generated
+gallery runtime, while `open360-view` uses that runtime as the HTTP
+server root.
 
 ---
 

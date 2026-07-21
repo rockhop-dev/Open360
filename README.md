@@ -13,7 +13,7 @@ Open360 can:
 - verify new imports with SHA-256;
 - preserve camera originals unchanged;
 - stitch dual-fisheye photographs into equirectangular panoramas;
-- generate a browser gallery;
+- generate an isolated browser-gallery runtime under the data root;
 - serve and open the gallery locally;
 - report project and dependency status.
 
@@ -83,7 +83,8 @@ template. The vendored files retain their upstream MIT licence and
 attribution.
 
 The browser viewer uses Pannellum. Its relevant licence information is
-retained in the gallery assets.
+retained in the gallery assets. The local viewer serves only the generated
+gallery runtime, not originals, logs or application files.
 
 ## Documentation
 

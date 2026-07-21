@@ -42,6 +42,7 @@ def main() -> int:
             ("Panoramas", config.panoramas_dir),
             ("Logs", config.logs_dir),
             ("Import manifest", config.manifest_path),
+            ("Gallery runtime", config.gallery_dir),
             ("Config file", config.config_path),
             ("Config loaded", "yes" if config.config_loaded else "no"),
             ("Viewer host", config.viewer_host),

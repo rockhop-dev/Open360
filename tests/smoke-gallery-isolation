@@ -1,0 +1,178 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+SCRIPT_DIR="$(
+    cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 &&
+    pwd -P
+)"
+SOURCE_APP_ROOT="$(cd -- "$SCRIPT_DIR/.." >/dev/null 2>&1 && pwd -P)"
+
+fail() {
+    echo "Open360 gallery isolation test: $*" >&2
+    exit 1
+}
+
+TEST_ROOT="$(mktemp -d)"
+TEST_APP_ROOT="$TEST_ROOT/read-only app"
+DATA_ROOT="$TEST_ROOT/writable data"
+CONFIG_FILE="$TEST_ROOT/config.toml"
+VIEW_OUTPUT="$TEST_ROOT/viewer.out"
+viewer_pid=""
+
+clean_up() {
+    if [[ -n "$viewer_pid" ]] && kill -0 "$viewer_pid" 2>/dev/null; then
+        kill "$viewer_pid" 2>/dev/null || true
+        wait "$viewer_pid" 2>/dev/null || true
+    fi
+
+    chmod -R u+w "$TEST_APP_ROOT" 2>/dev/null || true
+    rm -rf -- "$TEST_ROOT"
+}
+
+trap clean_up EXIT INT TERM
+
+mkdir -p "$TEST_APP_ROOT" "$DATA_ROOT"
+
+cp -a \
+    "$SOURCE_APP_ROOT/bin" \
+    "$SOURCE_APP_ROOT/lib" \
+    "$SOURCE_APP_ROOT/open360lib" \
+    "$SOURCE_APP_ROOT/gallery" \
+    "$TEST_APP_ROOT/"
+
+# The developer checkout may contain ignored runtime files because the
+# backward-compatible default stores gallery data beside the source tree.
+# A packaged application contains only tracked static assets, so remove any
+# copied runtime artefacts before exercising the relocated installation.
+rm -f -- \
+    "$TEST_APP_ROOT/gallery/gallery.json" \
+    "$TEST_APP_ROOT/gallery/filelist.txt"
+rm -rf -- \
+    "$TEST_APP_ROOT/gallery/thumbnails" \
+    "$TEST_APP_ROOT/gallery/data"
+
+printf 'This application file must not be served.\n' \
+    > "$TEST_APP_ROOT/private-source.txt"
+
+mkdir -p \
+    "$DATA_ROOT/originals" \
+    "$DATA_ROOT/logs"
+
+printf 'This original must not be served.\n' \
+    > "$DATA_ROOT/originals/private-original.txt"
+
+printf 'This log must not be served.\n' \
+    > "$DATA_ROOT/logs/private-log.txt"
+
+PORT="$(python3 - <<'PY'
+import socket
+
+with socket.socket() as sock:
+    sock.bind(("127.0.0.1", 0))
+    print(sock.getsockname()[1])
+PY
+)"
+
+cat > "$CONFIG_FILE" <<CONFIG
+[storage]
+root = "$DATA_ROOT"
+
+[viewer]
+host = "127.0.0.1"
+port = $PORT
+auto_open = false
+CONFIG
+
+export OPEN360_CONFIG="$CONFIG_FILE"
+export PYTHONDONTWRITEBYTECODE=1
+unset \
+    OPEN360_ROOT \
+    OPEN360_APP_ROOT \
+    OPEN360_DATA_ROOT \
+    OPEN360_SOURCE_PROVIDER \
+    OPEN360_SOURCE_PATH
+
+# A packaged Open360 application may be installed under a directory the
+# user cannot modify. Gallery generation must still succeed.
+chmod -R a-w "$TEST_APP_ROOT"
+
+"$TEST_APP_ROOT/bin/open360-gallery" >/dev/null
+
+GALLERY_ROOT="$DATA_ROOT/gallery"
+
+[[ -f "$GALLERY_ROOT/index.html" ]] ||
+    fail "runtime index.html was not created under the data root"
+
+[[ -f "$GALLERY_ROOT/jscss/open360.js" ]] ||
+    fail "runtime JavaScript was not installed"
+
+[[ -f "$GALLERY_ROOT/gallery.json" ]] ||
+    fail "runtime manifest was not generated"
+
+[[ -L "$GALLERY_ROOT/data" ]] ||
+    fail "runtime panorama link was not generated"
+
+[[ "$(readlink -f "$GALLERY_ROOT/data")" == "$DATA_ROOT/panoramas" ]] ||
+    fail "runtime panorama link points to the wrong directory"
+
+[[ ! -e "$TEST_APP_ROOT/gallery/gallery.json" ]] ||
+    fail "gallery manifest was written into the application directory"
+
+[[ ! -e "$TEST_APP_ROOT/gallery/data" ]] ||
+    fail "gallery data link was written into the application directory"
+
+[[ ! -e "$TEST_APP_ROOT/gallery/thumbnails" ]] ||
+    fail "thumbnails were written into the application directory"
+
+"$TEST_APP_ROOT/bin/open360-view" \
+    --no-browser \
+    --port "$PORT" \
+    > "$VIEW_OUTPUT" 2>&1 &
+viewer_pid=$!
+
+python3 - "$PORT" <<'PY'
+from __future__ import annotations
+
+import sys
+import time
+from urllib.error import HTTPError, URLError
+from urllib.request import urlopen
+
+port = int(sys.argv[1])
+base = f"http://127.0.0.1:{port}"
+
+for _ in range(150):
+    try:
+        with urlopen(f"{base}/", timeout=0.25) as response:
+            body = response.read().decode("utf-8")
+        if "Open360 Gallery" not in body:
+            raise SystemExit("viewer root did not return the Open360 gallery")
+        break
+    except URLError:
+        time.sleep(0.1)
+else:
+    raise SystemExit("viewer did not become available")
+
+for path in (
+    "/private-source.txt",
+    "/originals/private-original.txt",
+    "/logs/private-log.txt",
+):
+    try:
+        urlopen(f"{base}{path}", timeout=1)
+    except HTTPError as error:
+        if error.code == 404:
+            continue
+        raise SystemExit(f"unexpected HTTP {error.code} for {path}") from error
+    raise SystemExit(f"private path was exposed by the gallery server: {path}")
+PY
+
+kill "$viewer_pid" 2>/dev/null || true
+wait "$viewer_pid" 2>/dev/null || true
+viewer_pid=""
+
+printf '%s\n' \
+    'Open360 gallery isolation smoke test: PASS' \
+    'Verified a read-only application root and writable gallery runtime.' \
+    'Verified that application files, originals and logs are not served.'

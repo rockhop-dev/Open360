@@ -43,7 +43,7 @@ It:
 1. mounts the camera;
 2. imports and verifies media;
 3. stitches photographs that have no existing panorama;
-4. regenerates the gallery file list;
+4. regenerates the gallery runtime and JSON manifest;
 5. records a pipeline log.
 
 ### `bin/open360-mount`
@@ -77,18 +77,28 @@ under the matching capture-date directory.
 
 ### `bin/open360-gallery`
 
-Scans the panorama archive and regenerates:
+Scans the panorama archive and regenerates a writable gallery runtime
+under the configured data root:
 
 ~~~text
-gallery/filelist.txt
+gallery/
+├── index.html
+├── gallery.json
+├── thumbnails/
+├── jscss/
+└── data -> ../panoramas
 ~~~
 
-Entries are ordered newest first.
+Static viewer assets are copied from the read-only application tree.
+Manifest entries are ordered newest first.
 
 ### `bin/open360-view`
 
-Regenerates the gallery index, starts a local Python HTTP server and
-opens the gallery in the default browser.
+Regenerates the gallery runtime, starts a local Python HTTP server rooted
+only at that runtime and opens the gallery in the default browser.
+
+The server cannot browse the application tree, originals, logs or import
+manifest.
 
 ### `bin/open360-status`
 
@@ -106,14 +116,20 @@ Reports:
 ## Project directories
 
 ~~~text
-Open360/
+Application root/
 ├── bin/                    Executable Open360 commands
 ├── docs/                   Architecture and development documentation
-├── gallery/                Browser viewer
+├── gallery/                Read-only browser-viewer source assets
+├── lib/                    Shared shell support
+├── open360lib/             Portable Python support
+├── providers/              Source-provider implementations
+└── vendor/gear360pano/     Vendored upstream stitching components
+
+Data root/
+├── gallery/                Generated, web-served gallery runtime
 ├── logs/                   Import, pipeline and viewer logs
-├── originals/              Verified files copied from the camera
+├── originals/              Verified files copied from a source
 ├── panoramas/              Generated equirectangular photographs
-├── vendor/gear360pano/     Vendored upstream stitching components
 └── imported-files.tsv      Hash-based import record
 ~~~
 
@@ -124,8 +140,8 @@ The `originals` directory is the authoritative archive.
 Files inside it must never be altered by stitching, gallery generation
 or metadata experiments.
 
-Everything under `panoramas`, `gallery/filelist.txt` and future
-thumbnail or cache directories is reproducible from the originals.
+Everything under `panoramas` and the generated gallery runtime is
+reproducible from the originals.
 
 ## Failure isolation
 
