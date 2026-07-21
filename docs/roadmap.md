@@ -26,6 +26,14 @@ better priorities.
 - Preserve existing GVFS support as the first Linux camera provider
 - Define stable provider behaviour and error reporting
 
+## v0.9.3 — Release infrastructure
+
+- Add project and third-party licensing files
+- Add canonical version reporting
+- Add safe user-local installation and upgrade support
+- Add a data-preserving uninstaller
+- Add a clean-install smoke test
+
 ## v1.0 — Stable Linux release
 
 - Complete installation and dependency documentation

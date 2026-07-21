@@ -10,7 +10,10 @@ User configuration is read from:
 ~/.config/open360/config.toml
 ```
 
-Set `OPEN360_CONFIG` to use another configuration file.
+Set `OPEN360_CONFIG` to use another configuration file. The user-local
+installer creates this file automatically and configures the default archive
+at `~/Pictures/Open360`; the repository-local defaults are retained for
+development checkouts.
 
 ## Create a configuration file
 

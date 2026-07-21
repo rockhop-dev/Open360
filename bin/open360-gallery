@@ -16,6 +16,23 @@ APP_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP_ROOT))
 
 from open360lib.config import ConfigError, load_config
+from open360lib.version import VersionError, read_version
+
+try:
+    VERSION = read_version(APP_ROOT)
+except VersionError:
+    VERSION = "development"
+
+if sys.argv[1:] == ["--version"]:
+    print(f"Open360 {VERSION}")
+    raise SystemExit(0)
+
+if sys.argv[1:]:
+    print(
+        f"Open360 gallery: unknown option: {sys.argv[1]}",
+        file=sys.stderr,
+    )
+    raise SystemExit(1)
 
 try:
     CONFIG = load_config(default_app_root=APP_ROOT)
@@ -221,9 +238,19 @@ def thumbnail_path_for(relative_panorama: Path) -> Path:
     )
 
 
-def create_thumbnail(source: Path, destination: Path) -> None:
-    magick = require_command("magick")
+def imagemagick_command() -> list[str]:
+    magick = shutil.which("magick")
+    if magick is not None:
+        return [magick]
 
+    convert = shutil.which("convert")
+    if convert is not None:
+        return [convert]
+
+    fail("required command not found: magick or convert")
+
+
+def create_thumbnail(source: Path, destination: Path) -> None:
     destination.parent.mkdir(parents=True, exist_ok=True)
 
     temporary = destination.with_name(
@@ -233,7 +260,7 @@ def create_thumbnail(source: Path, destination: Path) -> None:
     temporary.unlink(missing_ok=True)
 
     command = [
-        magick,
+        *imagemagick_command(),
         str(source),
         "-auto-orient",
         "-thumbnail",

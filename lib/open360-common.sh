@@ -21,6 +21,20 @@ else
     OPEN360_APP_ROOT="$_open360_default_app_root"
 fi
 
+OPEN360_VERSION_FILE="$OPEN360_APP_ROOT/VERSION"
+
+if [[ -r "$OPEN360_VERSION_FILE" ]]; then
+    OPEN360_VERSION="$(<"$OPEN360_VERSION_FILE")"
+    OPEN360_VERSION="${OPEN360_VERSION//$'\r'/}"
+    OPEN360_VERSION="${OPEN360_VERSION//$'\n'/}"
+else
+    OPEN360_VERSION="development"
+fi
+
+open360_print_version() {
+    printf 'Open360 %s\n' "$OPEN360_VERSION"
+}
+
 OPEN360_CONFIG_COMMAND="$OPEN360_APP_ROOT/bin/open360-config"
 
 if [[ ! -x "$OPEN360_CONFIG_COMMAND" ]]; then

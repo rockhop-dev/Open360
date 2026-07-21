@@ -47,6 +47,7 @@ Options:
   --full-scan     Hash every source file during import
   --stitch-only   Skip import and process existing originals
   --max N         Stitch at most N photographs during this run
+  --version       Show the Open360 version
   -h, --help      Show this help
 USAGE
 }
@@ -103,6 +104,11 @@ while [[ $# -gt 0 ]]; do
 
             MAX_STITCH="$2"
             shift 2
+            ;;
+
+        --version)
+            open360_print_version
+            exit 0
             ;;
 
         -h|--help)

@@ -301,3 +301,41 @@ Failed or interrupted jobs leave no final panorama and no reusable partial
 output. Their diagnostic log remains available under `logs/`. Stale locks
 from abnormal termination are detected and removed when no owning process
 is still running.
+
+---
+
+## Install application files separately from user data
+
+### Decision
+
+The first public Linux installation method is user-local. It installs
+application files under the user's XDG data area, creates command launchers
+in `~/.local/bin`, and stores originals and generated media in a separately
+configured data root.
+
+The installer may replace only a directory carrying Open360's installation
+marker. Upgrades preserve existing configuration and user data. The
+uninstaller removes application files and recognised launchers but does not
+delete the archive or configuration.
+
+### Reason
+
+Open360 must support safe upgrades without requiring administrator access or
+risking the only copy of a camera original. Separating code from data also
+prepares the project for conventional Linux packages and sandboxed formats.
+
+---
+
+## Use a canonical version file
+
+### Decision
+
+The release version is stored in the top-level `VERSION` file. User-facing
+commands expose it through `--version`. Git metadata is optional diagnostic
+information rather than a runtime requirement.
+
+### Reason
+
+Installed source archives do not necessarily contain a Git repository. A
+small tracked version file gives packaged and development installations the
+same predictable version source.
