@@ -9,6 +9,30 @@ SCRIPT_DIR="$(
 APP_ROOT="$(cd -- "$SCRIPT_DIR/.." >/dev/null 2>&1 && pwd -P)"
 GVFS_PROVIDER="$APP_ROOT/providers/linux-gvfs"
 USB_ID="04e8:6860"
+VERSION_FILE="$APP_ROOT/VERSION"
+OPEN360_VERSION="development"
+
+if [[ -r "$VERSION_FILE" ]]; then
+    OPEN360_VERSION="$(<"$VERSION_FILE")"
+fi
+
+if [[ $# -eq 1 ]]; then
+    case "$1" in
+        --version)
+            printf 'Open360 %s\n' "$OPEN360_VERSION"
+            exit 0
+            ;;
+        -h|--help)
+            echo "Usage: $(basename "$0") [--version]"
+            exit 0
+            ;;
+    esac
+fi
+
+if [[ $# -gt 0 ]]; then
+    echo "Usage: $(basename "$0") [--version]" >&2
+    exit 1
+fi
 
 find_camera_uri() {
     gio mount -li 2>/dev/null |

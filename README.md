@@ -1,7 +1,8 @@
 # Open360
 
 Open360 is a Linux-native workflow for importing, verifying, stitching
-and viewing photographs from the Samsung Gear 360 SM-R210.
+and viewing photographs from the Samsung Gear 360 SM-R210. Open360 is
+developed and maintained by Rockhop.
 
 ## Current workflow
 
@@ -17,25 +18,39 @@ Open360 can:
 - serve and open the gallery locally;
 - report project and dependency status.
 
+## Installation
+
+Install the current release for the local user:
+
+~~~bash
+./install.sh
+~~~
+
+The default installation keeps read-only application files under
+`~/.local/share/open360/app` and user media under `~/Pictures/Open360`. See
+[Installation](docs/installation.md) for requirements and custom locations.
+
 ## Quick start
 
 Import new media, stitch photographs and update the gallery:
 
 ~~~bash
-./bin/open360
+open360
 ~~~
 
 Open the panorama gallery:
 
 ~~~bash
-./bin/open360-view
+open360-view
 ~~~
 
-Check the camera, archive, dependencies and project state:
+Check the camera, archive, dependencies and installation state:
 
 ~~~bash
-./bin/open360-status
+open360-status
 ~~~
+
+Commands may also be run directly from a source checkout as `./bin/COMMAND`.
 
 ## Commands
 
@@ -48,6 +63,8 @@ Check the camera, archive, dependencies and project state:
 | `bin/open360-gallery` | Regenerate the gallery index |
 | `bin/open360-view` | Start and open the browser gallery |
 | `bin/open360-status` | Display diagnostic information |
+| `install.sh` | Install or upgrade a user-local Open360 release |
+| `uninstall.sh` | Remove an installed application while preserving user data |
 
 ## Project status
 
@@ -75,6 +92,12 @@ interactive browser viewer
 
 Open360 remains under active development.
 
+## Licence
+
+Open360's original code is available under the MIT License. See
+[`LICENSE`](LICENSE). Consolidated dependency attribution is available in
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+
 ## Third-party components
 
 Open360 currently incorporates selected components from
@@ -92,6 +115,9 @@ gallery runtime, not originals, logs or application files.
 - [Technical decisions](docs/decisions.md)
 - [Troubleshooting](docs/troubleshooting.md)
 - [Acceptance tests](docs/acceptance-tests.md)
+- [Installation](docs/installation.md)
+- [Release process](docs/releasing.md)
+- [Changelog](CHANGELOG.md)
 
 ## Project documentation
 

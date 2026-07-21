@@ -169,3 +169,21 @@ Run:
 - a stale lock is recovered safely;
 - a completed panorama is validated before atomic finalisation;
 - failed and successful jobs retain separate diagnostic logs.
+
+## User-local installation and upgrade
+
+Run:
+
+~~~bash
+./tests/smoke-user-install
+~~~
+
+The test uses temporary paths containing spaces and verifies that:
+
+- the application, launchers and configuration are installed;
+- every installed command reports the canonical version;
+- gallery runtime files are written under the data root;
+- an installed release does not require Git;
+- reinstalling preserves existing configuration and user data;
+- uninstalling removes only application files and recognised launchers;
+- an unrelated command in the launcher directory is never overwritten.

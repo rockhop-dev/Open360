@@ -20,7 +20,10 @@ lock_dir=""
 lock_owned="no"
 
 usage() {
-    echo "Usage: $(basename "$0") IMAGE.JPG"
+    cat <<USAGE
+Usage: $(basename "$0") IMAGE.JPG
+       $(basename "$0") --version
+USAGE
 }
 
 die() {
@@ -98,6 +101,11 @@ acquire_lock() {
     lock_owned="yes"
     printf '%s\n' "$$" > "$lock_dir/pid"
 }
+
+if [[ $# -eq 1 && "$1" == "--version" ]]; then
+    open360_print_version
+    exit 0
+fi
 
 if [[ $# -ne 1 ]]; then
     usage

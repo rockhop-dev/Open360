@@ -28,6 +28,7 @@ Start the Open360 browser gallery.
 Options:
   --port N        Listen on port N instead of 8000
   --no-browser    Do not open the browser automatically
+  --version       Show the Open360 version
   -h, --help      Show this help
 USAGE
 }
@@ -63,6 +64,11 @@ while [[ $# -gt 0 ]]; do
         --no-browser)
             open_browser="no"
             shift
+            ;;
+
+        --version)
+            open360_print_version
+            exit 0
             ;;
 
         -h|--help)

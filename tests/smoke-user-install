@@ -1,0 +1,159 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+REPO_ROOT="$(
+    cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." >/dev/null 2>&1 &&
+    pwd -P
+)"
+TEST_ROOT="$(mktemp -d)"
+
+clean_up() {
+    rm -rf -- "$TEST_ROOT"
+}
+trap clean_up EXIT
+
+TEST_HOME="$TEST_ROOT/home with spaces"
+SOURCE_COPY="$TEST_ROOT/source release with spaces"
+APP_ROOT="$TEST_ROOT/application root with spaces"
+BIN_DIR="$TEST_ROOT/command launchers with spaces"
+DATA_ROOT="$TEST_ROOT/user archive with spaces"
+CONFIG_PATH="$TEST_ROOT/config directory with spaces/config.toml"
+FAKE_DEPS="$TEST_ROOT/fake dependency commands"
+STATUS_OUTPUT="$TEST_ROOT/status.out"
+
+mkdir -p "$TEST_HOME" "$SOURCE_COPY/gallery/jscss"
+
+for relative in \
+    VERSION LICENSE THIRD_PARTY_NOTICES.md README.md CHANGELOG.md \
+    bin config docs lib open360lib providers vendor install.sh uninstall.sh
+do
+    cp -a -- "$REPO_ROOT/$relative" "$SOURCE_COPY/$relative"
+done
+
+cp -a -- \
+    "$REPO_ROOT/gallery/index.html" \
+    "$REPO_ROOT/gallery/UPSTREAM.md" \
+    "$SOURCE_COPY/gallery/"
+
+for asset in COPYING open360.css open360.js pannellum.css pannellum.js; do
+    cp -a -- \
+        "$REPO_ROOT/gallery/jscss/$asset" \
+        "$SOURCE_COPY/gallery/jscss/$asset"
+done
+
+find "$SOURCE_COPY" -type d -name '__pycache__' -prune -exec rm -rf {} +
+
+run_installer() {
+    HOME="$TEST_HOME" \
+    XDG_CONFIG_HOME="$TEST_ROOT/xdg config" \
+    XDG_DATA_HOME="$TEST_ROOT/xdg data" \
+        "$SOURCE_COPY/install.sh" \
+        --app-root "$APP_ROOT" \
+        --bin-dir "$BIN_DIR" \
+        --data-root "$DATA_ROOT" \
+        --config "$CONFIG_PATH" \
+        >/dev/null
+}
+
+fail() {
+    echo "Open360 install smoke test: $*" >&2
+    exit 1
+}
+
+run_installer
+
+[[ -f "$APP_ROOT/.open360-installation" ]] ||
+    fail "installation marker was not created"
+[[ -x "$BIN_DIR/open360" ]] ||
+    fail "main launcher was not installed"
+[[ -x "$BIN_DIR/open360-uninstall" ]] ||
+    fail "uninstall launcher was not installed"
+[[ -f "$CONFIG_PATH" ]] ||
+    fail "configuration file was not created"
+[[ -d "$DATA_ROOT/originals" ]] ||
+    fail "originals directory was not created"
+
+version_output="$(HOME="$TEST_HOME" "$BIN_DIR/open360" --version)"
+[[ "$version_output" == "Open360 0.9.3" ]] ||
+    fail "installed version output was unexpected: $version_output"
+
+resolved_data_root="$(
+    HOME="$TEST_HOME" "$BIN_DIR/open360-config" get storage.root
+)"
+[[ "$resolved_data_root" == "$DATA_ROOT" ]] ||
+    fail "installed configuration resolved the wrong data root"
+
+HOME="$TEST_HOME" "$BIN_DIR/open360-gallery" >/dev/null
+
+[[ -f "$DATA_ROOT/gallery/gallery.json" ]] ||
+    fail "installed gallery did not write into the data root"
+[[ ! -e "$APP_ROOT/gallery/gallery.json" ]] ||
+    fail "installed gallery wrote runtime data into the application root"
+
+mkdir -p "$FAKE_DEPS"
+for dependency in exiftool nona enblend magick gio lsusb lsof; do
+    cat > "$FAKE_DEPS/$dependency" <<'FAKE_COMMAND'
+#!/usr/bin/env bash
+exit 0
+FAKE_COMMAND
+    chmod +x "$FAKE_DEPS/$dependency"
+done
+
+PATH="$FAKE_DEPS:$PATH" \
+HOME="$TEST_HOME" \
+    "$BIN_DIR/open360-status" > "$STATUS_OUTPUT"
+
+grep -q 'Git repository:.*not present (installed release)' "$STATUS_OUTPUT" ||
+    fail "installed status still required a Git repository"
+
+grep -q 'Overall status: OK' "$STATUS_OUTPUT" ||
+    fail "installed status did not report an otherwise complete release"
+
+printf 'preserve me\n' > "$DATA_ROOT/originals/install-test-sentinel.txt"
+printf '\n# preserve this comment\n' >> "$CONFIG_PATH"
+config_hash_before="$(sha256sum -- "$CONFIG_PATH" | awk '{print $1}')"
+
+run_installer
+
+config_hash_after="$(sha256sum -- "$CONFIG_PATH" | awk '{print $1}')"
+[[ "$config_hash_before" == "$config_hash_after" ]] ||
+    fail "upgrade changed the existing configuration"
+[[ -f "$DATA_ROOT/originals/install-test-sentinel.txt" ]] ||
+    fail "upgrade removed user data"
+
+HOME="$TEST_HOME" "$BIN_DIR/open360-uninstall" >/dev/null
+
+[[ ! -e "$APP_ROOT" ]] ||
+    fail "uninstaller did not remove the application"
+[[ ! -e "$BIN_DIR/open360" ]] ||
+    fail "uninstaller did not remove command launchers"
+[[ -f "$CONFIG_PATH" ]] ||
+    fail "uninstaller removed the configuration"
+[[ -f "$DATA_ROOT/originals/install-test-sentinel.txt" ]] ||
+    fail "uninstaller removed user data"
+
+printf '#!/usr/bin/env bash\necho unrelated\n' > "$BIN_DIR/open360"
+chmod +x "$BIN_DIR/open360"
+
+set +e
+run_installer > "$TEST_ROOT/collision.out" 2>&1
+collision_status=$?
+set -e
+
+(( collision_status != 0 )) ||
+    fail "installer replaced an unrelated command launcher"
+
+grep -q '^echo unrelated$' "$BIN_DIR/open360" ||
+    fail "unrelated launcher was modified after collision refusal"
+
+[[ ! -e "$APP_ROOT" ]] ||
+    fail "launcher collision left a partial application installation"
+
+cat <<'PASS'
+Open360 user-install smoke test: PASS
+Verified installation and upgrade with paths containing spaces.
+Verified version reporting, isolated gallery data and safe uninstall.
+Verified that configuration and user data are preserved.
+Verified that unrelated command launchers are never overwritten.
+PASS

@@ -10,11 +10,22 @@ APP_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP_ROOT))
 
 from open360lib.config import ConfigError, config_value, load_config
+from open360lib.version import VersionError, read_version
 
 
 def parser() -> argparse.ArgumentParser:
+    try:
+        version = read_version(APP_ROOT)
+    except VersionError:
+        version = "development"
+
     result = argparse.ArgumentParser(
         description="Read Open360's resolved configuration."
+    )
+    result.add_argument(
+        "--version",
+        action="version",
+        version=f"Open360 {version}",
     )
     subparsers = result.add_subparsers(dest="command", required=True)
 
@@ -35,7 +46,13 @@ def main() -> int:
             print(config_value(config, args.key))
             return 0
 
+        try:
+            version = read_version(APP_ROOT)
+        except VersionError:
+            version = "development"
+
         rows = (
+            ("Version", version),
             ("Application root", config.app_root),
             ("Data root", config.data_root),
             ("Originals", config.originals_dir),

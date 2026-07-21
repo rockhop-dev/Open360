@@ -38,6 +38,7 @@ Options:
   --source-label NAME   Human-readable provider label for logs
   --full-scan           Hash every source file instead of using the fast
                         filename, size, and timestamp comparison
+  --version             Show the Open360 version
   -h, --help            Show this help
 
 For backward compatibility, omitting --source attempts to use an already
@@ -72,6 +73,11 @@ parse_arguments() {
             --full-scan)
                 FULL_SCAN="yes"
                 shift
+                ;;
+
+            --version)
+                open360_print_version
+                exit 0
                 ;;
 
             -h|--help)
