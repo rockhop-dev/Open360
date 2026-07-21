@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+GVFS_ROOT="${OPEN360_GVFS_ROOT:-/run/user/$(id -u)/gvfs}"
+CAMERA_PATTERN="$GVFS_ROOT/mtp:host=Samsung_SAMSUNG_Tizen_*"
+
+shopt -s nullglob
+
+for camera_root in $CAMERA_PATTERN; do
+    media_dir="$camera_root/Card/DCIM/100PHOTO"
+
+    if [[ -d "$media_dir" ]]; then
+        printf '%s\n' "$media_dir"
+        exit 0
+    fi
+done
+
+echo "Open360 linux-gvfs provider: mounted Gear 360 media not found." >&2
+exit 1

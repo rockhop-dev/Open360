@@ -14,23 +14,33 @@ MOUNT_COMMAND="$OPEN360_APP_ROOT/bin/open360-mount"
 SYNC_COMMAND="$OPEN360_APP_ROOT/bin/open360-sync"
 STITCH_COMMAND="$OPEN360_APP_ROOT/bin/open360-stitch"
 GALLERY_COMMAND="$OPEN360_APP_ROOT/bin/open360-gallery"
+GVFS_PROVIDER="$OPEN360_APP_ROOT/providers/linux-gvfs"
+FILESYSTEM_PROVIDER="$OPEN360_APP_ROOT/providers/filesystem"
 
 ORIGINALS_DIR="$OPEN360_ORIGINALS_DIR"
 PANORAMAS_DIR="$OPEN360_PANORAMAS_DIR"
 LOG_DIR="$OPEN360_LOG_DIR"
 
 STITCH_ONLY="no"
+FULL_SCAN="no"
+SOURCE_PATH=""
 MAX_STITCH=0
 
 usage() {
     cat <<USAGE
 Usage: $(basename "$0") [options]
 
-Import media from the mounted Gear 360, then stitch any
-photographs that do not yet have a panorama.
+Import media, stitch photographs that do not yet have panoramas,
+and update the gallery.
+
+With no source option, Open360 uses the connected Gear 360 through
+the Linux GIO/GVFS provider.
 
 Options:
-  --stitch-only   Skip camera import and process existing originals
+  --source PATH   Import from an SD card, copied camera folder, or
+                  media directory instead of the connected camera
+  --full-scan     Hash every source file during import
+  --stitch-only   Skip import and process existing originals
   --max N         Stitch at most N photographs during this run
   -h, --help      Show this help
 USAGE
@@ -43,6 +53,19 @@ die() {
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
+        --source)
+            [[ $# -ge 2 ]] ||
+                die "--source requires a path"
+
+            SOURCE_PATH="$2"
+            shift 2
+            ;;
+
+        --full-scan)
+            FULL_SCAN="yes"
+            shift
+            ;;
+
         --stitch-only)
             STITCH_ONLY="yes"
             shift
@@ -70,8 +93,13 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-[[ -x "$MOUNT_COMMAND" ]] ||
-    die "mount command is missing or not executable: $MOUNT_COMMAND"
+if [[ "$STITCH_ONLY" == "yes" && -n "$SOURCE_PATH" ]]; then
+    die "--source cannot be combined with --stitch-only"
+fi
+
+if [[ "$STITCH_ONLY" == "yes" && "$FULL_SCAN" == "yes" ]]; then
+    die "--full-scan cannot be combined with --stitch-only"
+fi
 
 [[ -x "$SYNC_COMMAND" ]] ||
     die "sync command is missing or not executable: $SYNC_COMMAND"
@@ -81,6 +109,19 @@ done
 
 [[ -x "$GALLERY_COMMAND" ]] ||
     die "gallery command is missing or not executable: $GALLERY_COMMAND"
+
+if [[ "$STITCH_ONLY" != "yes" ]]; then
+    if [[ -n "$SOURCE_PATH" ]]; then
+        [[ -x "$FILESYSTEM_PROVIDER" ]] ||
+            die "filesystem source provider is missing or not executable: $FILESYSTEM_PROVIDER"
+    else
+        [[ -x "$MOUNT_COMMAND" ]] ||
+            die "mount command is missing or not executable: $MOUNT_COMMAND"
+
+        [[ -x "$GVFS_PROVIDER" ]] ||
+            die "GVFS source provider is missing or not executable: $GVFS_PROVIDER"
+    fi
+fi
 
 mkdir -p "$ORIGINALS_DIR" "$PANORAMAS_DIR" "$LOG_DIR"
 
@@ -102,22 +143,67 @@ log "Open360 pipeline started: $(date --iso-8601=seconds)"
 log ""
 
 if [[ "$STITCH_ONLY" != "yes" ]]; then
-    log "=== Camera ==="
+    media_dir=""
+    source_label=""
 
-    "$MOUNT_COMMAND" 2>&1 | tee -a "$LOG_FILE"
-    mount_status=${PIPESTATUS[0]}
+    if [[ -n "$SOURCE_PATH" ]]; then
+        log "=== Source ==="
+        log "Resolving filesystem source: $SOURCE_PATH"
 
-    if (( mount_status != 0 )); then
+        media_dir="$($FILESYSTEM_PROVIDER "$SOURCE_PATH" 2>&1)"
+        provider_status=$?
+
+        if (( provider_status != 0 )); then
+            log "$media_dir"
+            log ""
+            log "ERROR: Filesystem source resolution failed with status $provider_status"
+            log "Pipeline log: $LOG_FILE"
+            exit "$provider_status"
+        fi
+
+        source_label="filesystem"
+        log "Source resolved: $media_dir"
         log ""
-        log "ERROR: Camera mount stage failed with status $mount_status"
-        log "Pipeline log: $LOG_FILE"
-        exit "$mount_status"
+    else
+        log "=== Camera ==="
+
+        "$MOUNT_COMMAND" 2>&1 | tee -a "$LOG_FILE"
+        mount_status=${PIPESTATUS[0]}
+
+        if (( mount_status != 0 )); then
+            log ""
+            log "ERROR: Camera mount stage failed with status $mount_status"
+            log "Pipeline log: $LOG_FILE"
+            exit "$mount_status"
+        fi
+
+        media_dir="$($GVFS_PROVIDER 2>&1)"
+        provider_status=$?
+
+        if (( provider_status != 0 )); then
+            log "$media_dir"
+            log ""
+            log "ERROR: GVFS source resolution failed with status $provider_status"
+            log "Pipeline log: $LOG_FILE"
+            exit "$provider_status"
+        fi
+
+        source_label="linux-gvfs"
+        log ""
     fi
 
-    log ""
     log "=== Import ==="
 
-    "$SYNC_COMMAND" 2>&1 | tee -a "$LOG_FILE"
+    sync_arguments=(
+        --source "$media_dir"
+        --source-label "$source_label"
+    )
+
+    if [[ "$FULL_SCAN" == "yes" ]]; then
+        sync_arguments+=(--full-scan)
+    fi
+
+    "$SYNC_COMMAND" "${sync_arguments[@]}" 2>&1 | tee -a "$LOG_FILE"
     sync_status=${PIPESTATUS[0]}
 
     if (( sync_status != 0 )); then

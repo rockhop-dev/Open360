@@ -13,10 +13,10 @@ source "$SCRIPT_DIR/../lib/open360-common.sh" || exit 1
 ORIGINALS_DIR="$OPEN360_ORIGINALS_DIR"
 LOG_DIR="$OPEN360_LOG_DIR"
 MANIFEST="$OPEN360_MANIFEST"
+DEFAULT_GVFS_PROVIDER="$OPEN360_APP_ROOT/providers/linux-gvfs"
 
-GVFS_ROOT="/run/user/$(id -u)/gvfs"
-CAMERA_PATTERN="$GVFS_ROOT/mtp:host=Samsung_SAMSUNG_Tizen_*"
-
+SOURCE_DIR=""
+SOURCE_LABEL="explicit"
 FULL_SCAN="no"
 
 found=0
@@ -31,12 +31,17 @@ usage() {
     cat <<USAGE
 Usage: $(basename "$0") [options]
 
-Import and verify media from a mounted Samsung Gear 360.
+Import and verify media from an explicit source directory.
 
 Options:
-  --full-scan    Hash every camera file instead of using the fast
-                 filename, size and timestamp comparison
-  -h, --help     Show this help
+  --source DIR          Directory containing JPG, JPEG, or MP4 files
+  --source-label NAME   Human-readable provider label for logs
+  --full-scan           Hash every source file instead of using the fast
+                        filename, size, and timestamp comparison
+  -h, --help            Show this help
+
+For backward compatibility, omitting --source attempts to use an already
+mounted Gear 360 through the linux-gvfs provider.
 USAGE
 }
 
@@ -48,6 +53,22 @@ die() {
 parse_arguments() {
     while [[ $# -gt 0 ]]; do
         case "$1" in
+            --source)
+                [[ $# -ge 2 ]] ||
+                    die "--source requires a directory"
+
+                SOURCE_DIR="$2"
+                shift 2
+                ;;
+
+            --source-label)
+                [[ $# -ge 2 ]] ||
+                    die "--source-label requires a value"
+
+                SOURCE_LABEL="$2"
+                shift 2
+                ;;
+
             --full-scan)
                 FULL_SCAN="yes"
                 shift
@@ -74,19 +95,22 @@ log() {
     printf '%s\n' "$*" | tee -a "$LOG_FILE"
 }
 
-find_camera() {
-    local candidate
+resolve_source() {
+    if [[ -n "$SOURCE_DIR" ]]; then
+        SOURCE_DIR="$(readlink -f -- "$SOURCE_DIR")"
+        [[ -d "$SOURCE_DIR" ]] ||
+            die "source directory not found: $SOURCE_DIR"
+        return 0
+    fi
 
-    shopt -s nullglob
+    [[ -x "$DEFAULT_GVFS_PROVIDER" ]] ||
+        die "no --source supplied and linux-gvfs provider is unavailable"
 
-    for candidate in $CAMERA_PATTERN; do
-        if [[ -d "$candidate/Card/DCIM/100PHOTO" ]]; then
-            printf '%s\n' "$candidate"
-            return 0
-        fi
-    done
+    if ! SOURCE_DIR="$($DEFAULT_GVFS_PROVIDER)"; then
+        die "no source supplied and no mounted Gear 360 was found"
+    fi
 
-    return 1
+    SOURCE_LABEL="linux-gvfs"
 }
 
 hash_file() {
@@ -301,12 +325,11 @@ import_file() {
 }
 
 main() {
-    local camera_root
-    local media_dir
     local source
     local scan_mode
 
     parse_arguments "$@"
+    resolve_source
 
     if [[ "$FULL_SCAN" == "yes" ]]; then
         scan_mode="full hash scan"
@@ -315,27 +338,16 @@ main() {
     fi
 
     log "Open360 import started: $(date --iso-8601=seconds)"
+    log "Source provider: $SOURCE_LABEL"
+    log "Source: $SOURCE_DIR"
     log "Scan mode: $scan_mode"
-    log ""
-
-    if ! camera_root="$(find_camera)"; then
-        log "ERROR: No mounted Samsung Gear 360 found."
-        log ""
-        log "Mount the camera and try again."
-        exit 1
-    fi
-
-    media_dir="$camera_root/Card/DCIM/100PHOTO"
-
-    log "Camera detected"
-    log "Source: $media_dir"
     log ""
 
     while IFS= read -r -d '' source; do
         found=$((found + 1))
         import_file "$source"
     done < <(
-        find "$media_dir" -maxdepth 1 -type f \
+        find "$SOURCE_DIR" -maxdepth 1 -type f \
             \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.mp4' \) \
             -print0 |
         sort -z
