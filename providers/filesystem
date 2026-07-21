@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+usage() {
+    cat <<USAGE
+Usage: $(basename "$0") PATH
+
+Resolve a directory containing Gear 360 media.
+
+PATH may be:
+  - the media directory itself;
+  - the root of an SD card containing DCIM/100PHOTO;
+  - a copied camera tree containing Card/DCIM/100PHOTO.
+USAGE
+}
+
+fail() {
+    echo "Open360 filesystem provider: $*" >&2
+    exit 1
+}
+
+has_supported_media() {
+    local directory="$1"
+
+    find "$directory" -maxdepth 1 -type f \
+        \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.mp4' \) \
+        -print -quit 2>/dev/null |
+        grep -q .
+}
+
+add_candidate() {
+    local candidate="$1"
+    local resolved
+
+    [[ -d "$candidate" ]] || return 0
+    has_supported_media "$candidate" || return 0
+
+    resolved="$(readlink -f -- "$candidate")"
+
+    if [[ -z "${seen[$resolved]+set}" ]]; then
+        candidates+=("$resolved")
+        seen["$resolved"]=1
+    fi
+}
+
+if [[ $# -ne 1 ]]; then
+    usage >&2
+    exit 1
+fi
+
+input="$(readlink -f -- "$1")"
+
+[[ -d "$input" ]] || fail "directory not found: $1"
+
+declare -a candidates=()
+declare -A seen=()
+
+add_candidate "$input"
+add_candidate "$input/Card/DCIM/100PHOTO"
+add_candidate "$input/DCIM/100PHOTO"
+add_candidate "$input/100PHOTO"
+
+if (( ${#candidates[@]} == 0 )); then
+    while IFS= read -r -d '' candidate; do
+        add_candidate "$candidate"
+    done < <(
+        find "$input" -maxdepth 4 -type d \
+            -path '*/DCIM/100PHOTO' \
+            -print0 2>/dev/null
+    )
+fi
+
+case "${#candidates[@]}" in
+    1)
+        printf '%s\n' "${candidates[0]}"
+        ;;
+
+    0)
+        fail "no supported media found below: $input"
+        ;;
+
+    *)
+        echo "Open360 filesystem provider: multiple media directories found:" >&2
+        printf '  %s\n' "${candidates[@]}" >&2
+        echo "Pass the intended media directory directly." >&2
+        exit 2
+        ;;
+esac

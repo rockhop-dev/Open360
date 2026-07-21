@@ -1,0 +1,29 @@
+# Open360 user configuration
+#
+# Copy this file to:
+#   ~/.config/open360/config.toml
+#
+# Every setting is optional. With no configuration file, Open360 keeps
+# using the repository directory for both application files and data,
+# and uses the connected Gear 360 through GIO/GVFS.
+
+[storage]
+# Put imported originals, panoramas, logs and the import manifest here.
+# Tilde and environment-variable expansion are supported.
+# root = "~/Pictures/Open360"
+
+[source]
+# auto uses filesystem when path is set, otherwise linux-gvfs.
+# provider = "auto"
+#
+# To use a regular folder or SD card by default:
+# provider = "filesystem"
+# path = "/run/media/your-name/CAMERA"
+#
+# To require the connected-camera provider explicitly:
+# provider = "linux-gvfs"
+
+[viewer]
+# host = "127.0.0.1"
+# port = 8000
+# auto_open = true

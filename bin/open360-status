@@ -2,35 +2,27 @@
 
 set -uo pipefail
 
-OPEN360_ROOT="${OPEN360_ROOT:-$HOME/Projects/Open360}"
+SCRIPT_DIR="$(
+    cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 &&
+    pwd -P
+)"
 
-ORIGINALS_DIR="$OPEN360_ROOT/originals"
-PANORAMAS_DIR="$OPEN360_ROOT/panoramas"
-GALLERY_DIR="$OPEN360_ROOT/gallery"
+# shellcheck source=../lib/open360-common.sh
+source "$SCRIPT_DIR/../lib/open360-common.sh" || exit 1
+
+ORIGINALS_DIR="$OPEN360_ORIGINALS_DIR"
+PANORAMAS_DIR="$OPEN360_PANORAMAS_DIR"
+GALLERY_DIR="$OPEN360_APP_ROOT/gallery"
 GALLERY_FILELIST="$GALLERY_DIR/filelist.txt"
-GVFS_ROOT="/run/user/$(id -u)/gvfs"
+GVFS_PROVIDER="$OPEN360_APP_ROOT/providers/linux-gvfs"
+FILESYSTEM_PROVIDER="$OPEN360_APP_ROOT/providers/filesystem"
 
 USB_ID="04e8:6860"
 
 problems=0
 
 row() {
-    printf '%-22s %s\n' "$1" "$2"
-}
-
-find_mounted_camera() {
-    local candidate
-
-    shopt -s nullglob
-
-    for candidate in "$GVFS_ROOT"/mtp:host=Samsung_SAMSUNG_Tizen_*; do
-        if [[ -d "$candidate/Card/DCIM/100PHOTO" ]]; then
-            printf '%s\n' "$candidate"
-            return 0
-        fi
-    done
-
-    return 1
+    printf '%-24s %s\n' "$1" "$2"
 }
 
 count_photos() {
@@ -140,7 +132,9 @@ if [[ -n "$usb_line" ]]; then
     fi
 fi
 
-if mounted_path="$(find_mounted_camera)"; then
+if [[ -x "$GVFS_PROVIDER" ]] &&
+   mounted_path="$($GVFS_PROVIDER 2>/dev/null)"
+then
     camera_mounted="yes"
     camera_path="$mounted_path"
 
@@ -164,10 +158,23 @@ echo "Open360 status"
 echo "=============="
 echo
 
+row "Application root:" "$OPEN360_APP_ROOT"
+row "Data root:" "$OPEN360_DATA_ROOT"
+row "Configuration:" "$(open360_config_get config.path)"
+row "Config loaded:" "$(open360_config_get config.loaded)"
+row "Source provider:" "$OPEN360_SOURCE_PROVIDER"
+
+if [[ -n "$OPEN360_SOURCE_PATH" ]]; then
+    row "Source path:" "$OPEN360_SOURCE_PATH"
+else
+    row "Source path:" "—"
+fi
+
+echo
 row "Camera connected:" "$camera_connected"
 row "Camera mounted:" "$camera_mounted"
 row "MTP owner:" "$camera_owner"
-row "Camera path:" "$camera_path"
+row "Camera media path:" "$camera_path"
 
 if [[ "$camera_owner" == *kiod6* ]]; then
     row "Camera conflict:" "KDE currently owns the MTP device"
@@ -186,11 +193,17 @@ echo "------------------"
 
 components=(
     "bin/open360"
+    "bin/open360-config"
+    "lib/open360-common.sh"
+    "open360lib/config.py"
     "bin/open360-mount"
     "bin/open360-sync"
     "bin/open360-stitch"
     "bin/open360-gallery"
     "bin/open360-view"
+    "providers/linux-gvfs"
+    "providers/filesystem"
+    "tests/smoke-filesystem-provider"
     "vendor/gear360pano/gear360pano.sh"
     "vendor/gear360pano/gear360sm-r210.pto"
     "gallery/index.html"
@@ -199,7 +212,7 @@ components=(
 )
 
 for component in "${components[@]}"; do
-    if [[ -e "$OPEN360_ROOT/$component" ]]; then
+    if [[ -e "$OPEN360_APP_ROOT/$component" ]]; then
         row "$component" "OK"
     else
         row "$component" "MISSING"
@@ -220,13 +233,10 @@ else
 fi
 
 echo
-echo "Required commands"
-echo "-----------------"
+echo "Core commands"
+echo "-------------"
 
-required_commands=(
-    gio
-    lsusb
-    lsof
+core_commands=(
     sha256sum
     exiftool
     nona
@@ -235,7 +245,7 @@ required_commands=(
     python3
 )
 
-for command_name in "${required_commands[@]}"; do
+for command_name in "${core_commands[@]}"; do
     if command -v "$command_name" >/dev/null 2>&1; then
         row "$command_name" "OK"
     else
@@ -244,6 +254,27 @@ for command_name in "${required_commands[@]}"; do
     fi
 done
 
+echo
+echo "Linux GVFS provider"
+echo "-------------------"
+
+gvfs_ready="yes"
+for command_name in gio lsusb lsof; do
+    if command -v "$command_name" >/dev/null 2>&1; then
+        row "$command_name" "OK"
+    else
+        row "$command_name" "MISSING (camera provider only)"
+        gvfs_ready="no"
+    fi
+done
+
+if [[ "$gvfs_ready" == "yes" ]]; then
+    row "Provider readiness:" "READY"
+else
+    row "Provider readiness:" "UNAVAILABLE"
+fi
+
+echo
 if command -v xdg-open >/dev/null 2>&1; then
     row "xdg-open" "OK (optional)"
 else
@@ -254,14 +285,14 @@ echo
 echo "Version control"
 echo "---------------"
 
-if git -C "$OPEN360_ROOT" rev-parse --is-inside-work-tree \
+if git -C "$OPEN360_APP_ROOT" rev-parse --is-inside-work-tree \
     >/dev/null 2>&1; then
 
-    branch="$(git -C "$OPEN360_ROOT" branch --show-current)"
-    revision="$(git -C "$OPEN360_ROOT" describe \
+    branch="$(git -C "$OPEN360_APP_ROOT" branch --show-current)"
+    revision="$(git -C "$OPEN360_APP_ROOT" describe \
         --tags --always --dirty 2>/dev/null)"
 
-    if [[ -n "$(git -C "$OPEN360_ROOT" status --porcelain)" ]]; then
+    if [[ -n "$(git -C "$OPEN360_APP_ROOT" status --porcelain)" ]]; then
         working_tree="modified"
     else
         working_tree="clean"

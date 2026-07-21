@@ -2,13 +2,21 @@
 
 set -euo pipefail
 
-OPEN360_ROOT="${OPEN360_ROOT:-$HOME/Projects/Open360}"
-GALLERY_COMMAND="$OPEN360_ROOT/bin/open360-gallery"
+SCRIPT_DIR="$(
+    cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 &&
+    pwd -P
+)"
 
-HOST="${OPEN360_VIEW_HOST:-127.0.0.1}"
-PORT="${OPEN360_VIEW_PORT:-8000}"
+# shellcheck source=../lib/open360-common.sh
+source "$SCRIPT_DIR/../lib/open360-common.sh" || exit 1
+
+GALLERY_COMMAND="$OPEN360_APP_ROOT/bin/open360-gallery"
+
+HOST="$(open360_config_get viewer.host)"
+PORT="$(open360_config_get viewer.port)"
+AUTO_OPEN="$(open360_config_get viewer.auto_open)"
 URL="http://$HOST:$PORT/gallery/"
-SERVER_LOG="$OPEN360_ROOT/logs/viewer.log"
+SERVER_LOG="$OPEN360_LOG_DIR/viewer.log"
 
 usage() {
     cat <<USAGE
@@ -28,7 +36,11 @@ die() {
     exit 1
 }
 
-open_browser="yes"
+if [[ "$AUTO_OPEN" == "true" ]]; then
+    open_browser="yes"
+else
+    open_browser="no"
+fi
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -69,13 +81,13 @@ done
 command -v python3 >/dev/null 2>&1 ||
     die "python3 is required"
 
-mkdir -p "$OPEN360_ROOT/logs"
+mkdir -p "$OPEN360_LOG_DIR"
 
 "$GALLERY_COMMAND"
 
 python3 -m http.server "$PORT" \
     --bind "$HOST" \
-    --directory "$OPEN360_ROOT" \
+    --directory "$OPEN360_APP_ROOT" \
     > "$SERVER_LOG" 2>&1 &
 
 server_pid=$!

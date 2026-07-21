@@ -7,3 +7,5 @@
 /bin/open360-sync.pre-fast-scan
 /gallery/gallery.json
 /gallery/thumbnails/
+__pycache__/
+*.py[cod]

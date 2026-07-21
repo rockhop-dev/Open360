@@ -2,24 +2,13 @@
 
 set -uo pipefail
 
-GVFS_ROOT="/run/user/$(id -u)/gvfs"
-CAMERA_PATTERN="$GVFS_ROOT/mtp:host=Samsung_SAMSUNG_Tizen_*"
+SCRIPT_DIR="$(
+    cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 &&
+    pwd -P
+)"
+APP_ROOT="$(cd -- "$SCRIPT_DIR/.." >/dev/null 2>&1 && pwd -P)"
+GVFS_PROVIDER="$APP_ROOT/providers/linux-gvfs"
 USB_ID="04e8:6860"
-
-find_mounted_camera() {
-    local candidate
-
-    shopt -s nullglob
-
-    for candidate in $CAMERA_PATTERN; do
-        if [[ -d "$candidate/Card/DCIM/100PHOTO" ]]; then
-            printf '%s\n' "$candidate"
-            return 0
-        fi
-    done
-
-    return 1
-}
 
 find_camera_uri() {
     gio mount -li 2>/dev/null |
@@ -76,14 +65,19 @@ describe_usb_owner() {
 }
 
 main() {
-    local camera_root
+    local media_dir
     local camera_uri
     local mount_output
     local mount_status
 
-    if camera_root="$(find_mounted_camera)"; then
+    [[ -x "$GVFS_PROVIDER" ]] || {
+        echo "Open360: linux-gvfs provider is missing or not executable." >&2
+        exit 1
+    }
+
+    if media_dir="$($GVFS_PROVIDER 2>/dev/null)"; then
         echo "Open360: camera already mounted"
-        echo "$camera_root"
+        echo "$media_dir"
         exit 0
     fi
 
@@ -108,13 +102,13 @@ main() {
         exit 1
     fi
 
-    if camera_root="$(find_mounted_camera)"; then
+    if media_dir="$($GVFS_PROVIDER 2>/dev/null)"; then
         echo "Open360: camera mounted"
-        echo "$camera_root"
+        echo "$media_dir"
         exit 0
     fi
 
-    echo "Open360: mount command succeeded, but camera storage was not found." >&2
+    echo "Open360: mount command succeeded, but camera media was not found." >&2
     exit 1
 }
 
