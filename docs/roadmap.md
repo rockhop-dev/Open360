@@ -36,11 +36,19 @@ better priorities.
 
 ## v1.0 — Stable Linux release
 
+### v1.0.0
+
 - Complete installation and dependency documentation
-- Improve first-run setup
-- Expand diagnostics and troubleshooting
-- Test clean installation on another Linux system
-- Prepare a release suitable for users other than the original developer
+- Improve first-run diagnostics and installer boundary safety
+- Add Git-free release-archive validation
+- Run the final installed-camera acceptance checklist
+- Gather clean-system and broader-user test feedback
+
+### v1.0.0
+
+- Resolve release-candidate defects
+- Record the final installed-camera acceptance result
+- Publish the first stable Linux source release
 
 ## v1.1 — Portable application core
 

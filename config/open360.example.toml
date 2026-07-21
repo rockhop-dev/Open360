@@ -25,6 +25,9 @@
 # provider = "linux-gvfs"
 
 [viewer]
+# Keep the loopback host unless generated panoramas are intentionally being
+# shared on a trusted network. The built-in server has no authentication or
+# HTTPS.
 # host = "127.0.0.1"
 # port = 8000
 # auto_open = true

@@ -52,14 +52,15 @@ fail() {
     exit 1
 }
 
-resolve_path() {
-    python3 - "$1" <<'PYEOF'
+resolve_paths() {
+    python3 - "$@" <<'PYEOF'
 import os
 import sys
 from pathlib import Path
 
-value = os.path.expandvars(os.path.expanduser(sys.argv[1]))
-print(Path(value).resolve())
+for argument in sys.argv[1:]:
+    value = os.path.expandvars(os.path.expanduser(argument))
+    print(Path(value).resolve())
 PYEOF
 }
 
@@ -69,6 +70,33 @@ toml_quote() {
     value="${value//\"/\\\"}"
     printf '"%s"' "$value"
 }
+
+path_is_within() {
+    local child="$1"
+    local parent="$2"
+
+    if [[ "$parent" == "/" ]]; then
+        [[ "$child" == /* ]]
+    else
+        [[ "$child" == "$parent" || "$child" == "$parent/"* ]]
+    fi
+}
+
+paths_overlap() {
+    path_is_within "$1" "$2" || path_is_within "$2" "$1"
+}
+
+reject_control_characters() {
+    local label="$1"
+    local value="$2"
+
+    case "$value" in
+        *$'\n'*|*$'\r'*|*$'\t'*)
+            fail "$label cannot contain tabs or newlines"
+            ;;
+    esac
+}
+
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -116,15 +144,42 @@ command -v python3 >/dev/null 2>&1 ||
 python3 -c 'import sys; raise SystemExit(sys.version_info < (3, 11))' ||
     fail "Python 3.11 or newer is required"
 
-APP_ROOT="$(resolve_path "$APP_ROOT")"
-BIN_DIR="$(resolve_path "$BIN_DIR")"
-DATA_ROOT="$(resolve_path "$DATA_ROOT")"
-CONFIG_PATH="$(resolve_path "$CONFIG_PATH")"
+reject_control_characters "application root" "$APP_ROOT"
+reject_control_characters "launcher directory" "$BIN_DIR"
+reject_control_characters "data root" "$DATA_ROOT"
+reject_control_characters "configuration path" "$CONFIG_PATH"
+
+mapfile -t resolved_paths < <(
+    resolve_paths "$APP_ROOT" "$BIN_DIR" "$DATA_ROOT" "$CONFIG_PATH"
+)
+
+(( ${#resolved_paths[@]} == 4 )) ||
+    fail "could not resolve installation paths"
+
+APP_ROOT="${resolved_paths[0]}"
+BIN_DIR="${resolved_paths[1]}"
+DATA_ROOT="${resolved_paths[2]}"
+CONFIG_PATH="${resolved_paths[3]}"
+
+reject_control_characters "resolved application root" "$APP_ROOT"
+reject_control_characters "resolved launcher directory" "$BIN_DIR"
+reject_control_characters "resolved data root" "$DATA_ROOT"
+reject_control_characters "resolved configuration path" "$CONFIG_PATH"
 
 [[ "$APP_ROOT" != "/" ]] || fail "refusing to install into /"
 [[ "$APP_ROOT" != "$HOME" ]] || fail "refusing to replace the home directory"
-[[ "$APP_ROOT" != "$SOURCE_ROOT" ]] ||
-    fail "application root must differ from the source directory"
+
+paths_overlap "$APP_ROOT" "$SOURCE_ROOT" &&
+    fail "application root must not overlap the source directory"
+
+paths_overlap "$APP_ROOT" "$DATA_ROOT" &&
+    fail "application root and data root must not overlap"
+
+path_is_within "$CONFIG_PATH" "$APP_ROOT" &&
+    fail "configuration file must not be inside the application root"
+
+path_is_within "$BIN_DIR" "$APP_ROOT" &&
+    fail "launcher directory must not be inside the application root"
 
 required_source_paths=(
     VERSION

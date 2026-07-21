@@ -120,8 +120,10 @@ Reports:
 - stitching backlog;
 - gallery count;
 - required dependencies;
+- configured and effective source-provider readiness;
+- first-run versus incomplete gallery state;
 - project component health;
-- Git status.
+- Git status when a repository is present.
 
 ## Project directories
 

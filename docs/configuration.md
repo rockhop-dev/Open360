@@ -92,11 +92,15 @@ auto_open = true
 ```
 
 Keep the default loopback host unless the gallery is intentionally being
-made available to other devices on the network.
+made available to other devices on a trusted network.
 
-The viewer serves only the generated `gallery/` runtime under the data
-root. It does not expose the application tree, originals, logs or import
-manifest.
+Open360's built-in web server does not provide authentication, access control or
+HTTPS. When a non-loopback host is configured, anyone able to reach the listening
+address can view the generated panoramas. `open360-view` prints a warning in
+that mode.
+
+The viewer serves only the generated `gallery/` runtime under the data root. It
+does not expose the application tree, originals, logs or import manifest.
 
 ## Environment overrides
 

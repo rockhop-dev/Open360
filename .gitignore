@@ -10,3 +10,5 @@
 /gallery/thumbnails/
 __pycache__/
 *.py[cod]
+/open360-v*-source.tar.gz
+/open360-v*-source.tar.gz.sha256

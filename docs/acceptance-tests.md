@@ -187,3 +187,91 @@ The test uses temporary paths containing spaces and verifies that:
 - reinstalling preserves existing configuration and user data;
 - uninstalling removes only application files and recognised launchers;
 - an unrelated command in the launcher directory is never overwritten.
+
+## Installer boundary safety
+
+Run:
+
+~~~bash
+./tests/smoke-installer-boundaries
+~~~
+
+The test verifies that the installer refuses layouts where:
+
+- the application and data roots are the same or nested;
+- the data root is `/`;
+- configuration or launcher directories are inside the application root;
+- the application root overlaps the source tree.
+
+---
+
+## Release archive validation
+
+Status: AUTOMATED
+
+After creating the versioned source archive, run:
+
+~~~bash
+./tests/check-release-archive \
+    open360-vVERSION-source.tar.gz \
+    VERSION
+~~~
+
+### Expected result
+
+- archive paths are safe and contained under one versioned directory;
+- required source, licence and attribution files are present;
+- local configuration, originals, panoramas, logs and generated gallery files
+  are absent;
+- every command reports the same version;
+- syntax checks and all smoke tests pass from the extracted Git-free archive.
+
+---
+
+## v1.0 installed-camera release-candidate test
+
+Status: PENDING
+
+This is the final manual acceptance test before the `v1.0.0` tag.
+
+### Preconditions
+
+- install from the `v1.0.0` source archive rather than from the development
+  checkout;
+- all dependencies report `OK` in `open360-status`;
+- connect an SM-R210 containing at least one newly captured JPEG;
+- preserve an existing imported photograph so repeat-run behaviour is exercised.
+
+### Procedure
+
+1. Run `open360-status` and save the output.
+2. Run `open360`.
+3. Confirm that the new source file is hashed, copied, verified and finalised.
+4. Confirm that the corresponding panorama is stitched successfully.
+5. Run `open360-view` and inspect the new panorama interactively.
+6. Stop the viewer and run `open360` again without taking another photograph.
+7. Run `open360 --full-scan` once to exercise the audit path.
+8. Run `open360-status` again.
+
+### Expected result
+
+- the new photograph is imported exactly once;
+- the original is unchanged after stitching and gallery generation;
+- the panorama is complete and viewable;
+- the repeat run uses the fast skip path and does not restitch;
+- the full scan content-hashes existing source media without duplicating it;
+- all stages exit successfully and the final status reports no problems;
+- originals, panoramas, gallery data and logs remain under the configured data
+  root rather than the application root.
+
+### Record after testing
+
+~~~text
+Distribution:
+Desktop environment:
+Open360 version:
+Source provider:
+Camera firmware (if known):
+Result:
+Notes:
+~~~

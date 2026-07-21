@@ -7,6 +7,15 @@ SCRIPT_DIR="$(
     pwd -P
 )"
 
+# Keep --version independent from configuration loading.
+if [[ $# -eq 1 && "$1" == "--version" ]]; then
+    OPEN360_SKIP_CONFIG=yes
+    # shellcheck source=../lib/open360-common.sh
+    source "$SCRIPT_DIR/../lib/open360-common.sh" || exit 1
+    open360_print_version
+    exit 0
+fi
+
 # shellcheck source=../lib/open360-common.sh
 source "$SCRIPT_DIR/../lib/open360-common.sh" || exit 1
 
@@ -16,8 +25,32 @@ HOST="$(open360_config_get viewer.host)"
 PORT="$(open360_config_get viewer.port)"
 AUTO_OPEN="$(open360_config_get viewer.auto_open)"
 GALLERY_DIR="$OPEN360_GALLERY_DIR"
-URL="http://$HOST:$PORT/"
 SERVER_LOG="$OPEN360_LOG_DIR/viewer.log"
+
+format_url() {
+    local host="$1"
+    local port="$2"
+    local url_host="$host"
+
+    if [[ "$host" == *:* && "$host" != \[*\] ]]; then
+        url_host="[$host]"
+    fi
+
+    printf 'http://%s:%s/\n' "$url_host" "$port"
+}
+
+is_loopback_host() {
+    case "$1" in
+        127.*|localhost|::1|\[::1\])
+            return 0
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+}
+
+URL="$(format_url "$HOST" "$PORT")"
 
 usage() {
     cat <<USAGE
@@ -57,7 +90,7 @@ while [[ $# -gt 0 ]]; do
                 die "--port must be between 1 and 65535"
 
             PORT="$2"
-            URL="http://$HOST:$PORT/"
+            URL="$(format_url "$HOST" "$PORT")"
             shift 2
             ;;
 
@@ -119,6 +152,14 @@ fi
 echo
 echo "Open360 viewer running"
 echo "$URL"
+
+if ! is_loopback_host "$HOST"; then
+    echo
+    echo "WARNING: The gallery is listening beyond localhost."
+    echo "Anyone who can reach this address can view the generated panoramas."
+    echo "Open360's built-in web server does not provide authentication or HTTPS."
+fi
+
 echo
 echo "Press Ctrl+C to stop."
 

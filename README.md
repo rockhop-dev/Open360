@@ -1,41 +1,81 @@
 # Open360
 
-Open360 is a Linux-native workflow for importing, verifying, stitching
-and viewing photographs from the Samsung Gear 360 SM-R210. Open360 is
-developed and maintained by Rockhop.
+Open360 is a Linux-native workflow for importing, verifying, stitching and
+viewing photographs from the Samsung Gear 360 SM-R210. It is developed and
+maintained by Rockhop.
 
-## Current workflow
+## Release status
 
-Open360 can:
+`1.0.0` is the first public release candidate. The complete camera-to-
+browser workflow has passed controlled tests and real-world use on the original
+development system. The remaining release-candidate work is clean-system and
+broader-user testing rather than foundational redesign.
 
-- detect and mount the camera over MTP;
-- identify KDE/GVFS ownership conflicts;
-- import JPG and MP4 files;
-- verify new imports with SHA-256;
-- preserve camera originals unchanged;
-- stitch dual-fisheye photographs into equirectangular panoramas;
-- generate an isolated browser-gallery runtime under the data root;
-- serve and open the gallery locally;
-- report project and dependency status.
+## What Open360 does
 
-## Installation
+- detects and mounts a connected SM-R210 over MTP through GIO/GVFS;
+- imports from the camera, an SD card or an ordinary copied folder;
+- verifies new imports with SHA-256 before finalising them;
+- preserves camera originals unchanged;
+- stitches dual-fisheye JPEG photographs into equirectangular panoramas;
+- isolates temporary stitching work and atomically finalises successful output;
+- generates thumbnails and a responsive, searchable Pannellum gallery;
+- serves only the generated gallery runtime, not originals or logs;
+- reports configuration, dependency, provider and archive status.
 
-Install the current release for the local user:
+## Current scope
+
+Open360 currently targets **Linux and the Samsung Gear 360 SM-R210**.
+
+Still photographs are the supported processing workflow. MP4 files are imported,
+verified and preserved in the originals archive, but 360-video stitching and
+playback are not yet implemented.
+
+Direct USB camera access currently uses the Linux GIO/GVFS provider. Importing
+from an SD card or filesystem folder is available when desktop MTP integration
+is unavailable or undesirable.
+
+## Install
+
+Open360 does not bundle Hugin, Enblend, ExifTool or ImageMagick. Review the
+requirements in [Installing Open360 on Linux](docs/installation.md), then run:
 
 ~~~bash
 ./install.sh
 ~~~
 
-The default installation keeps read-only application files under
-`~/.local/share/open360/app` and user media under `~/Pictures/Open360`. See
-[Installation](docs/installation.md) for requirements and custom locations.
+The default installation uses:
+
+~~~text
+Application: ~/.local/share/open360/app
+Commands:    ~/.local/bin
+Config:      ~/.config/open360/config.toml
+Data:        ~/Pictures/Open360
+~~~
+
+Ensure `~/.local/bin` is in `PATH`, then inspect the installation:
+
+~~~bash
+open360 --version
+open360-status
+~~~
+
+A fresh installation may report the gallery as `NOT GENERATED YET`. That is
+normal until `open360`, `open360-gallery` or `open360-view` runs for the first
+time.
 
 ## Quick start
 
-Import new media, stitch photographs and update the gallery:
+Connected camera:
 
 ~~~bash
 open360
+~~~
+
+SD card or copied camera folder:
+
+~~~bash
+open360 --source /path/to/source
 ~~~
 
 Open the panorama gallery:
@@ -44,81 +84,52 @@ Open the panorama gallery:
 open360-view
 ~~~
 
-Check the camera, archive, dependencies and installation state:
+Run a complete content-hash audit instead of the normal fast repeat scan:
 
 ~~~bash
-open360-status
+open360 --full-scan
 ~~~
-
-Commands may also be run directly from a source checkout as `./bin/COMMAND`.
 
 ## Commands
 
 | Command | Purpose |
 |---|---|
-| `bin/open360` | Run the complete import, stitch and gallery pipeline |
-| `bin/open360-mount` | Detect and mount the Gear 360 |
-| `bin/open360-sync` | Import and verify camera media |
-| `bin/open360-stitch` | Stitch one imported photograph |
-| `bin/open360-gallery` | Regenerate the gallery index |
-| `bin/open360-view` | Start and open the browser gallery |
-| `bin/open360-status` | Display diagnostic information |
-| `install.sh` | Install or upgrade a user-local Open360 release |
-| `uninstall.sh` | Remove an installed application while preserving user data |
+| `open360` | Run the complete import, stitch and gallery pipeline |
+| `open360-mount` | Detect and mount the Gear 360 through GIO/GVFS |
+| `open360-sync` | Import and verify media from an explicit source directory |
+| `open360-stitch` | Stitch one imported photograph |
+| `open360-gallery` | Regenerate gallery metadata and thumbnails |
+| `open360-view` | Start and open the browser gallery |
+| `open360-config` | Show resolved configuration values |
+| `open360-status` | Display diagnostics and dependency readiness |
+| `open360-uninstall` | Remove the installed application while preserving user data |
 
-## Project status
+Commands can also be run from a source checkout as `./bin/COMMAND`.
 
-The first complete camera-to-browser workflow has passed its end-to-end
-acceptance test:
+## Safety model
 
-~~~text
-new camera photograph
-        |
-        v
-automatic MTP mount
-        |
-        v
-verified import
-        |
-        v
-equirectangular stitch
-        |
-        v
-gallery update
-        |
-        v
-interactive browser viewer
-~~~
+- Imported originals are never modified by stitching or gallery generation.
+- New imports are copied through `.part` files and verified before finalisation.
+- Panoramas are created in isolated workspaces and moved into place atomically.
+- Installer upgrades preserve the configured archive and existing configuration.
+- The uninstaller removes application files and recognised launchers only.
+- The gallery listens on localhost by default and has no built-in authentication
+  or HTTPS. Do not expose it to an untrusted network.
 
-Open360 remains under active development.
+## Documentation
+
+- [Installation](docs/installation.md)
+- [Configuration](docs/configuration.md)
+- [Source providers](docs/providers.md)
+- [Architecture](docs/architecture.md)
+- [Troubleshooting](docs/troubleshooting.md)
+- [Acceptance tests](docs/acceptance-tests.md)
+- [Release process](docs/releasing.md)
+- [Roadmap](docs/roadmap.md)
+- [Changelog](CHANGELOG.md)
 
 ## Licence
 
 Open360's original code is available under the MIT License. See
-[`LICENSE`](LICENSE). Consolidated dependency attribution is available in
+[`LICENSE`](LICENSE). Third-party attribution is collected in
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
-
-## Third-party components
-
-Open360 currently incorporates selected components from
-`ultramango/gear360pano`, including its calibrated SM-R210 Hugin
-template. The vendored files retain their upstream MIT licence and
-attribution.
-
-The browser viewer uses Pannellum. Its relevant licence information is
-retained in the gallery assets. The local viewer serves only the generated
-gallery runtime, not originals, logs or application files.
-
-## Documentation
-
-- [Architecture](docs/architecture.md)
-- [Technical decisions](docs/decisions.md)
-- [Troubleshooting](docs/troubleshooting.md)
-- [Acceptance tests](docs/acceptance-tests.md)
-- [Installation](docs/installation.md)
-- [Release process](docs/releasing.md)
-- [Changelog](CHANGELOG.md)
-
-## Project documentation
-
-- [Roadmap](docs/roadmap.md)
