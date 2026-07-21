@@ -137,7 +137,7 @@ data. Remove those separately only after confirming they are no longer needed.
 
 ## Release-candidate testing
 
-For `1.0.0-rc1`, a useful test report includes:
+For `1.0.0`, a useful test report includes:
 
 - distribution and desktop environment;
 - Python, Hugin, Enblend, ExifTool and ImageMagick versions;

@@ -36,7 +36,7 @@ better priorities.
 
 ## v1.0 — Stable Linux release
 
-### v1.0.0-rc1
+### v1.0.0
 
 - Complete installation and dependency documentation
 - Improve first-run diagnostics and installer boundary safety

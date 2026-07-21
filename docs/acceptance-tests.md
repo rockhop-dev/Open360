@@ -236,7 +236,7 @@ This is the final manual acceptance test before the `v1.0.0` tag.
 
 ### Preconditions
 
-- install from the `v1.0.0-rc1` source archive rather than from the development
+- install from the `v1.0.0` source archive rather than from the development
   checkout;
 - all dependencies report `OK` in `open360-status`;
 - connect an SM-R210 containing at least one newly captured JPEG;

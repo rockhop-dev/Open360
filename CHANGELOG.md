@@ -2,7 +2,7 @@
 
 All notable changes to Open360 are recorded here.
 
-## 1.0.0-rc1
+## 1.0.0
 
 - Prepare the first public Linux release candidate.
 - Keep `--version` available even when user configuration is invalid.

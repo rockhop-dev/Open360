@@ -14,8 +14,8 @@ native distribution packages.
 6. For a release candidate or final release, test the installed commands rather
    than relying only on the source checkout.
 
-Release-candidate versions use forms such as `1.0.0-rc1`. Git tags add the
-leading `v`, for example `v1.0.0-rc1`.
+Release-candidate versions use forms such as `1.0.0`. Git tags add the
+leading `v`, for example `v1.0.0`.
 
 ## Required checks
 
