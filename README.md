@@ -7,9 +7,9 @@ maintained by Rockhop.
 ## Release status
 
 `1.0.0` is the first stable Linux release. The complete camera-to-
-browser workflow has passed controlled tests and real-world use on the original
-development system. The remaining release-candidate work is clean-system and
-broader-user testing rather than foundational redesign.
+browser workflow has passed controlled tests, clean-install testing and
+real-world use with an installed release. Broader-user feedback will guide
+subsequent releases.
 
 ## What Open360 does
 

@@ -135,9 +135,9 @@ The uninstaller removes the application and its recognised launchers. It
 preserves the configuration file and all originals, panoramas, logs and gallery
 data. Remove those separately only after confirming they are no longer needed.
 
-## Release-candidate testing
+## Test reports
 
-For `1.0.0`, a useful test report includes:
+For `1.0.0` and later releases, a useful test report includes:
 
 - distribution and desktop environment;
 - Python, Hugin, Enblend, ExifTool and ImageMagick versions;

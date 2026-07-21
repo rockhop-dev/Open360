@@ -4,7 +4,7 @@ All notable changes to Open360 are recorded here.
 
 ## 1.0.0
 
-- Prepare the first public Linux release candidate.
+- Publish the first stable Linux source release after installed real-camera acceptance testing.
 - Keep `--version` available even when user configuration is invalid.
 - Make fresh-install diagnostics distinguish an ungenerated gallery from a fault.
 - Report the effective source provider and validate provider readiness.

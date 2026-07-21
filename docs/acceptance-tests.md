@@ -228,11 +228,12 @@ After creating the versioned source archive, run:
 
 ---
 
-## v1.0 installed-camera release-candidate test
+## v1.0 installed-camera acceptance test
 
-Status: PENDING
+Status: PASS — 2026-07-21
 
-This is the final manual acceptance test before the `v1.0.0` tag.
+This test was completed using the installed `v1.0.0` release archive rather
+than the development checkout.
 
 ### Preconditions
 
@@ -264,14 +265,15 @@ This is the final manual acceptance test before the `v1.0.0` tag.
 - originals, panoramas, gallery data and logs remain under the configured data
   root rather than the application root.
 
-### Record after testing
+### Test record
 
 ~~~text
-Distribution:
-Desktop environment:
-Open360 version:
-Source provider:
-Camera firmware (if known):
-Result:
-Notes:
+Distribution: CachyOS
+Desktop environment: KDE Plasma
+Open360 version: 1.0.0
+Source provider: linux-gvfs
+Camera firmware: Not recorded
+Result: PASS
+Notes: A newly captured photograph completed verified import, atomic stitching,
+gallery generation and interactive viewing from an isolated installed release.
 ~~~
