@@ -6,7 +6,7 @@ maintained by Rockhop.
 
 ## Release status
 
-`1.0.0` is the first public release candidate. The complete camera-to-
+`1.0.0` is the first stable Linux release. The complete camera-to-
 browser workflow has passed controlled tests and real-world use on the original
 development system. The remaining release-candidate work is clean-system and
 broader-user testing rather than foundational redesign.
