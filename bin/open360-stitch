@@ -13,6 +13,11 @@ source "$SCRIPT_DIR/../lib/open360-common.sh" || exit 1
 STITCHER="$OPEN360_APP_ROOT/vendor/gear360pano/gear360pano.sh"
 TEMPLATE="$OPEN360_APP_ROOT/vendor/gear360pano/gear360sm-r210.pto"
 PANORAMAS_DIR="$OPEN360_PANORAMAS_DIR"
+LOG_DIR="$OPEN360_LOG_DIR"
+
+workspace=""
+lock_dir=""
+lock_owned="no"
 
 usage() {
     echo "Usage: $(basename "$0") IMAGE.JPG"
@@ -23,12 +28,84 @@ die() {
     exit 1
 }
 
+clean_up() {
+    local status=$?
+
+    if [[ -n "$workspace" && -d "$workspace" ]]; then
+        rm -rf -- "$workspace"
+    fi
+
+    if [[ "$lock_owned" == "yes" && -n "$lock_dir" ]]; then
+        rm -rf -- "$lock_dir"
+    fi
+
+    return "$status"
+}
+
+trap clean_up EXIT
+trap 'exit 130' INT TERM HUP
+
+panorama_dimensions() {
+    local file="$1"
+    local width
+    local height
+
+    [[ -s "$file" ]] || return 1
+
+    width="$(
+        exiftool -s -s -s -ImageWidth "$file" 2>/dev/null |
+            head -n 1
+    )"
+
+    height="$(
+        exiftool -s -s -s -ImageHeight "$file" 2>/dev/null |
+            head -n 1
+    )"
+
+    [[ "$width" =~ ^[0-9]+$ ]] || return 1
+    [[ "$height" =~ ^[0-9]+$ ]] || return 1
+    (( width > 0 && height > 0 )) || return 1
+
+    printf '%sx%s\n' "$width" "$height"
+}
+
+acquire_lock() {
+    local owner_pid=""
+
+    if mkdir -- "$lock_dir" 2>/dev/null; then
+        lock_owned="yes"
+        printf '%s\n' "$$" > "$lock_dir/pid"
+        return 0
+    fi
+
+    if [[ -r "$lock_dir/pid" ]]; then
+        owner_pid="$(<"$lock_dir/pid")"
+    fi
+
+    if [[ "$owner_pid" =~ ^[0-9]+$ ]] &&
+       kill -0 "$owner_pid" 2>/dev/null
+    then
+        die "another stitch is already running for this panorama (PID $owner_pid)"
+    fi
+
+    echo "Open360 stitch: removing stale lock: $lock_dir" >&2
+    rm -rf -- "$lock_dir"
+
+    if ! mkdir -- "$lock_dir" 2>/dev/null; then
+        die "could not acquire stitch lock: $lock_dir"
+    fi
+
+    lock_owned="yes"
+    printf '%s\n' "$$" > "$lock_dir/pid"
+}
+
 if [[ $# -ne 1 ]]; then
     usage
     exit 1
 fi
 
-input="$(readlink -f -- "$1")"
+input="$(readlink -f -- "$1")" ||
+    die "could not resolve input path: $1"
 
 [[ -f "$input" ]] ||
     die "input file not found: $1"
@@ -38,6 +115,9 @@ input="$(readlink -f -- "$1")"
 
 [[ -f "$TEMPLATE" ]] ||
     die "SM-R210 template not found: $TEMPLATE"
+
+command -v exiftool >/dev/null 2>&1 ||
+    die "required command not found: exiftool"
 
 case "${input,,}" in
     *.jpg|*.jpeg)
@@ -58,7 +138,7 @@ filename="$(basename "$input")"
 stem="${filename%.*}"
 output="$output_dir/${stem}_pano.jpg"
 
-mkdir -p "$output_dir"
+mkdir -p "$output_dir" "$LOG_DIR"
 
 if [[ -s "$output" ]]; then
     echo "Open360 stitch: already exists"
@@ -66,17 +146,64 @@ if [[ -s "$output" ]]; then
     exit 0
 fi
 
-echo "Open360 stitch: processing $filename"
+lock_dir="${output}.lock"
+acquire_lock
 
+# Recheck after acquiring the lock in case another process completed while
+# this process was waiting or removing a stale lock.
+if [[ -s "$output" ]]; then
+    echo "Open360 stitch: already exists"
+    echo "$output"
+    exit 0
+fi
+
+safe_stem="${stem//[^[:alnum:]._-]/_}"
+run_timestamp="$(date '+%Y-%m-%d_%H-%M-%S')"
+job_log="$LOG_DIR/stitch_${capture_date}_${safe_stem}_${run_timestamp}_$$.log"
+
+workspace="$(
+    mktemp -d -- "$output_dir/.open360-stitch.${safe_stem}.XXXXXX"
+)" || die "could not create temporary stitch workspace"
+
+temporary_output="$workspace/${stem}_pano.jpg"
+
+echo "Open360 stitch: processing $filename"
+echo "Open360 stitch: workspace $workspace"
+echo "Open360 stitch: log $job_log"
+
+set +e
 "$STITCHER" \
     -n \
-    -o "$output_dir" \
+    -o "$workspace" \
     "$input" \
-    "$TEMPLATE"
+    "$TEMPLATE" \
+    2>&1 | tee "$job_log"
+pipeline_status=("${PIPESTATUS[@]}")
+set -e
+
+stitch_status="${pipeline_status[0]}"
+tee_status="${pipeline_status[1]}"
+
+if (( stitch_status != 0 )); then
+    die "stitcher failed with status $stitch_status; see $job_log"
+fi
+
+if (( tee_status != 0 )); then
+    die "could not write stitch log: $job_log"
+fi
+
+if ! dimensions="$(panorama_dimensions "$temporary_output")"; then
+    die "stitcher completed but did not produce a valid panorama; see $job_log"
+fi
+
+# The workspace is created inside the final output directory, so this rename
+# stays on one filesystem and is atomic.
+mv -- "$temporary_output" "$output"
 
 [[ -s "$output" ]] ||
-    die "stitcher completed but output was not created"
+    die "panorama finalisation failed: $output"
 
 echo
-echo "Open360 stitch: complete"
+echo "Open360 stitch: complete ($dimensions)"
 echo "$output"
+echo "Log: $job_log"

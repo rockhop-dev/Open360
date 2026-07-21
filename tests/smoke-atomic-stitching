@@ -1,0 +1,279 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+SCRIPT_DIR="$(
+    cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 &&
+    pwd -P
+)"
+SOURCE_APP_ROOT="$(cd -- "$SCRIPT_DIR/.." >/dev/null 2>&1 && pwd -P)"
+
+fail() {
+    echo "Open360 atomic-stitching test: $*" >&2
+    exit 1
+}
+
+TEST_ROOT="$(mktemp -d)"
+trap 'rm -rf -- "$TEST_ROOT"' EXIT
+
+TEST_APP_ROOT="$TEST_ROOT/application with spaces"
+DATA_ROOT="$TEST_ROOT/data root with spaces"
+FAKE_BIN="$TEST_ROOT/fake tools"
+INPUT_DIR="$DATA_ROOT/originals/2026-07-21"
+INPUT="$INPUT_DIR/Summer walk 01.JPG"
+OUTPUT_DIR="$DATA_ROOT/panoramas/2026-07-21"
+OUTPUT="$OUTPUT_DIR/Summer walk 01_pano.jpg"
+LOCK_DIR="${OUTPUT}.lock"
+FAILURE_OUTPUT_FILE="$TEST_ROOT/failure.out"
+LOCK_OUTPUT_FILE="$TEST_ROOT/lock.out"
+SUCCESS_OUTPUT_FILE="$TEST_ROOT/success.out"
+REPEAT_OUTPUT_FILE="$TEST_ROOT/repeat.out"
+
+mkdir -p \
+    "$TEST_APP_ROOT/bin" \
+    "$TEST_APP_ROOT/lib" \
+    "$TEST_APP_ROOT/vendor" \
+    "$FAKE_BIN" \
+    "$INPUT_DIR"
+
+cp -a \
+    "$SOURCE_APP_ROOT/bin/open360-stitch" \
+    "$TEST_APP_ROOT/bin/"
+
+cp -a \
+    "$SOURCE_APP_ROOT/lib/open360-common.sh" \
+    "$TEST_APP_ROOT/lib/"
+
+cp -a \
+    "$SOURCE_APP_ROOT/vendor/gear360pano" \
+    "$TEST_APP_ROOT/vendor/"
+
+printf 'Synthetic dual-fisheye fixture\n' > "$INPUT"
+touch -t 202607211122.33 "$INPUT"
+
+# The configuration parser has its own smoke coverage. Use a tiny helper
+# here so this test stays focused on stitching and runs without repeated
+# Python interpreter startup.
+cat > "$TEST_APP_ROOT/bin/open360-config" <<CONFIG_HELPER
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ "\${1:-}" != "get" || \$# -ne 2 ]]; then
+    exit 1
+fi
+
+case "\$2" in
+    storage.root)
+        printf '%s\n' "$DATA_ROOT"
+        ;;
+    source.provider)
+        printf '%s\n' 'auto'
+        ;;
+    source.path)
+        printf '\n'
+        ;;
+    *)
+        exit 1
+        ;;
+esac
+CONFIG_HELPER
+chmod +x "$TEST_APP_ROOT/bin/open360-config"
+
+cat > "$FAKE_BIN/nona" <<'EOF_NONA'
+#!/usr/bin/env bash
+set -euo pipefail
+prefix=""
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -o)
+            prefix="$2"
+            shift 2
+            ;;
+        *)
+            shift
+            ;;
+    esac
+done
+[[ -n "$prefix" ]] || exit 91
+printf 'fake tiff one\n' > "${prefix}0000.tif"
+printf 'fake tiff two\n' > "${prefix}0001.tif"
+EOF_NONA
+
+cat > "$FAKE_BIN/enblend" <<'EOF_ENBLEND'
+#!/usr/bin/env bash
+set -euo pipefail
+output=""
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -o)
+            output="$2"
+            shift 2
+            ;;
+        *)
+            shift
+            ;;
+    esac
+done
+[[ -n "$output" ]] || exit 92
+printf 'synthetic panorama data\n' > "$output"
+if [[ "${OPEN360_TEST_FAIL_ENBLEND:-no}" == "yes" ]]; then
+    exit 42
+fi
+EOF_ENBLEND
+
+cat > "$FAKE_BIN/exiftool" <<'EOF_EXIFTOOL'
+#!/usr/bin/env bash
+set -euo pipefail
+
+for argument in "$@"; do
+    case "$argument" in
+        -ImageWidth)
+            printf '5792\n'
+            exit 0
+            ;;
+        -ImageHeight)
+            printf '2896\n'
+            exit 0
+            ;;
+        -Model)
+            printf 'SM-R210\n'
+            exit 0
+            ;;
+    esac
+done
+
+target="${!#}"
+[[ -f "$target" ]] || exit 93
+cp -- "$target" "${target}_original"
+EOF_EXIFTOOL
+
+cat > "$FAKE_BIN/notify-send" <<'EOF_NOTIFY'
+#!/usr/bin/env bash
+exit 0
+EOF_NOTIFY
+
+chmod +x "$FAKE_BIN"/*
+
+unset OPEN360_CONFIG
+export PATH="$FAKE_BIN:$PATH"
+export PYTHONDONTWRITEBYTECODE=1
+unset \
+    OPEN360_ROOT \
+    OPEN360_APP_ROOT \
+    OPEN360_DATA_ROOT \
+    OPEN360_SOURCE_PROVIDER \
+    OPEN360_SOURCE_PATH
+
+set +e
+OPEN360_TEST_FAIL_ENBLEND=yes \
+    timeout --kill-after=2s 20s \
+    "$TEST_APP_ROOT/bin/open360-stitch" "$INPUT" \
+    > "$FAILURE_OUTPUT_FILE" 2>&1
+failure_status=$?
+set -e
+failure_output="$(<"$FAILURE_OUTPUT_FILE")"
+
+(( failure_status != 0 )) ||
+    fail "simulated blend failure unexpectedly succeeded"
+
+grep -q 'stitcher failed with status' <<< "$failure_output" ||
+    fail "failure did not produce a useful wrapper error"
+
+[[ ! -e "$OUTPUT" ]] ||
+    fail "failed stitch left a final panorama"
+
+if [[ -d "$OUTPUT_DIR" ]] &&
+   find "$OUTPUT_DIR" -maxdepth 1 -type d \
+       -name '.open360-stitch.*' -print -quit |
+       grep -q .
+then
+    fail "failed stitch left a temporary workspace"
+fi
+
+[[ ! -e "$LOCK_DIR" ]] ||
+    fail "failed stitch left a lock directory"
+
+failure_logs="$(
+    find "$DATA_ROOT/logs" -type f -name 'stitch_*.log' |
+        wc -l
+)"
+[[ "$failure_logs" == "1" ]] ||
+    fail "failed stitch did not preserve exactly one job log"
+
+mkdir -p "$LOCK_DIR"
+printf '%s\n' "$$" > "$LOCK_DIR/pid"
+
+set +e
+timeout --kill-after=2s 20s \
+    "$TEST_APP_ROOT/bin/open360-stitch" "$INPUT" \
+    > "$LOCK_OUTPUT_FILE" 2>&1
+lock_status=$?
+set -e
+lock_output="$(<"$LOCK_OUTPUT_FILE")"
+
+(( lock_status != 0 )) ||
+    fail "active stitch lock was ignored"
+
+grep -q 'another stitch is already running' <<< "$lock_output" ||
+    fail "active stitch lock did not produce a useful error"
+
+rm -rf -- "$LOCK_DIR"
+mkdir -p "$LOCK_DIR"
+printf '99999999\n' > "$LOCK_DIR/pid"
+
+if ! timeout --kill-after=2s 20s \
+    "$TEST_APP_ROOT/bin/open360-stitch" "$INPUT" \
+    > "$SUCCESS_OUTPUT_FILE" 2>&1
+then
+    fail "successful stitch timed out or failed"
+fi
+success_output="$(<"$SUCCESS_OUTPUT_FILE")"
+
+grep -q 'removing stale lock' <<< "$success_output" ||
+    fail "stale stitch lock was not detected"
+
+grep -q 'Open360 stitch: complete (5792x2896)' <<< "$success_output" ||
+    fail "successful stitch did not report validated dimensions"
+
+[[ -s "$OUTPUT" ]] ||
+    fail "successful stitch did not create the final panorama"
+
+[[ ! -e "$LOCK_DIR" ]] ||
+    fail "successful stitch left a lock directory"
+
+if find "$OUTPUT_DIR" -maxdepth 1 -type d \
+       -name '.open360-stitch.*' -print -quit |
+       grep -q .
+then
+    fail "successful stitch left a temporary workspace"
+fi
+
+if find "$OUTPUT_DIR" -maxdepth 1 -type f \
+       -name '*_original' -print -quit |
+       grep -q .
+then
+    fail "ExifTool backup file was not cleaned up"
+fi
+
+if ! timeout --kill-after=2s 20s \
+    "$TEST_APP_ROOT/bin/open360-stitch" "$INPUT" \
+    > "$REPEAT_OUTPUT_FILE" 2>&1
+then
+    fail "repeat stitch timed out or failed"
+fi
+repeat_output="$(<"$REPEAT_OUTPUT_FILE")"
+
+grep -q 'Open360 stitch: already exists' <<< "$repeat_output" ||
+    fail "repeat stitch did not recognise the completed panorama"
+
+success_logs="$(
+    find "$DATA_ROOT/logs" -type f -name 'stitch_*.log' |
+        wc -l
+)"
+[[ "$success_logs" == "2" ]] ||
+    fail "expected one failed and one successful job log"
+
+printf '%s\n' \
+    'Open360 atomic-stitching smoke test: PASS' \
+    'Verified paths containing spaces, isolated workspaces and atomic output.' \
+    'Verified failed-job cleanup, stale-lock recovery and active-lock refusal.'

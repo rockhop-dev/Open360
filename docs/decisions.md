@@ -273,3 +273,31 @@ known would have added abstraction without evidence.
 
 New core features should avoid unnecessary assumptions about Linux
 paths, commands or desktop services.
+
+---
+
+## Finalise panoramas atomically
+
+### Decision
+
+Run each stitch inside an isolated workspace located beside the final
+panorama, validate the generated image, then rename it into place.
+
+Use a per-panorama lock directory to prevent two processes from stitching
+the same photograph simultaneously.
+
+### Reason
+
+The upstream stitcher writes directly to its requested output. A failed or
+interrupted blend could otherwise leave a non-empty partial file with the
+name of a completed panorama.
+
+Creating the workspace inside the destination directory keeps temporary
+and final files on one filesystem, allowing the final rename to be atomic.
+
+### Consequence
+
+Failed or interrupted jobs leave no final panorama and no reusable partial
+output. Their diagnostic log remains available under `logs/`. Stale locks
+from abnormal termination are detected and removed when no owning process
+is still running.
