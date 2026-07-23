@@ -81,6 +81,11 @@ describe_usb_owner() {
         echo "    pkill kiod6"
         echo
         echo "Afterward, run Open360 again."
+    elif [[ "$owner" == "gvfsd-mtp" ]]; then
+        echo
+        echo "The GVFS MTP backend currently has the camera's USB device open."
+        echo "This may be the result of the failed mount, not another application."
+        echo "Disconnect and power-cycle the camera, then try again."
     elif [[ -n "$owner" ]]; then
         echo
         echo "The camera is currently being used by: $owner"
