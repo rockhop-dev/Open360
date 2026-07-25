@@ -2,6 +2,13 @@
 
 All notable changes to Open360 are recorded here.
 
+## Unreleased
+
+- Add experimental still-photo stitching support for the Samsung Gear 360 SM-C200.
+- Select SM-R210 and SM-C200 Hugin templates from EXIF `Model` metadata.
+- Reject photographs with missing or unsupported camera-model metadata instead of using an unsafe fallback template.
+- Add automated coverage for both supported models and the model-rejection paths.
+
 ## 1.0.0
 
 - Publish the first stable Linux source release after installed real-camera acceptance testing.

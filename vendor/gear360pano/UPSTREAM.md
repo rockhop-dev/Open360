@@ -19,6 +19,7 @@ Licensed under the MIT License. See LICENSE in this directory.
 Open360 currently uses:
 
 - gear360pano.sh
+- gear360sm-c200.pto
 - gear360sm-r210.pto
 
 ## Open360 local modifications
@@ -32,6 +33,6 @@ Open360 carries a small compatibility patch on top of upstream revision
 - initialise optional state used by the Open360 invocation;
 - process Open360's single explicit input path without shell word splitting.
 
-The projection template and stitching sequence remain unchanged. Open360's
+The projection templates and stitching sequence remain unchanged. Open360's
 wrapper provides the separate workspace, locking, output validation and
 atomic finalisation behaviour.

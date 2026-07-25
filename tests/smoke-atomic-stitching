@@ -23,6 +23,16 @@ INPUT_DIR="$DATA_ROOT/originals/2026-07-21"
 INPUT="$INPUT_DIR/Summer walk 01.JPG"
 OUTPUT_DIR="$DATA_ROOT/panoramas/2026-07-21"
 OUTPUT="$OUTPUT_DIR/Summer walk 01_pano.jpg"
+C200_INPUT="$INPUT_DIR/C200 harbour test.JPG"
+C200_OUTPUT="$OUTPUT_DIR/C200 harbour test_pano.jpg"
+C200_OUTPUT_FILE="$TEST_ROOT/c200.out"
+MISSING_MODEL_INPUT="$INPUT_DIR/Missing model test.JPG"
+MISSING_MODEL_OUTPUT="$OUTPUT_DIR/Missing model test_pano.jpg"
+MISSING_MODEL_OUTPUT_FILE="$TEST_ROOT/missing-model.out"
+UNSUPPORTED_MODEL_INPUT="$INPUT_DIR/Unsupported model test.JPG"
+UNSUPPORTED_MODEL_OUTPUT="$OUTPUT_DIR/Unsupported model test_pano.jpg"
+UNSUPPORTED_MODEL_OUTPUT_FILE="$TEST_ROOT/unsupported-model.out"
+
 LOCK_DIR="${OUTPUT}.lock"
 FAILURE_OUTPUT_FILE="$TEST_ROOT/failure.out"
 LOCK_OUTPUT_FILE="$TEST_ROOT/lock.out"
@@ -50,6 +60,15 @@ cp -a \
 
 printf 'Synthetic dual-fisheye fixture\n' > "$INPUT"
 touch -t 202607211122.33 "$INPUT"
+
+printf 'Synthetic C200 dual-fisheye fixture\n' > "$C200_INPUT"
+touch -t 202607211123.34 "$C200_INPUT"
+
+printf 'Synthetic photograph with no model metadata\n' > "$MISSING_MODEL_INPUT"
+touch -t 202607211124.35 "$MISSING_MODEL_INPUT"
+
+printf 'Synthetic photograph from an unsupported camera\n' > "$UNSUPPORTED_MODEL_INPUT"
+touch -t 202607211125.36 "$UNSUPPORTED_MODEL_INPUT"
 
 # The configuration parser has its own smoke coverage. Use a tiny helper
 # here so this test stays focused on stitching and runs without repeated
@@ -135,8 +154,8 @@ for argument in "$@"; do
             printf '2896\n'
             exit 0
             ;;
-        -Model)
-            printf 'SM-R210\n'
+	-Model)
+            printf '%s\n' "${OPEN360_TEST_CAMERA_MODEL-SM-R210}"
             exit 0
             ;;
     esac
@@ -229,6 +248,12 @@ then
 fi
 success_output="$(<"$SUCCESS_OUTPUT_FILE")"
 
+grep -q 'Open360 stitch: camera model SM-R210' <<< "$success_output" ||
+    fail "R210 stitch did not report the detected camera model"
+
+grep -q 'Open360 stitch: template gear360sm-r210.pto' <<< "$success_output" ||
+    fail "R210 stitch did not select the R210 template"
+
 grep -q 'removing stale lock' <<< "$success_output" ||
     fail "stale stitch lock was not detected"
 
@@ -272,6 +297,85 @@ success_logs="$(
 )"
 [[ "$success_logs" == "2" ]] ||
     fail "expected one failed and one successful job log"
+
+if ! OPEN360_TEST_CAMERA_MODEL=SM-C200 \
+    timeout --kill-after=2s 20s \
+    "$TEST_APP_ROOT/bin/open360-stitch" "$C200_INPUT" \
+    > "$C200_OUTPUT_FILE" 2>&1
+then
+    fail "C200 stitch timed out or failed"
+fi
+
+c200_output="$(<"$C200_OUTPUT_FILE")"
+
+grep -q 'Open360 stitch: camera model SM-C200' <<< "$c200_output" ||
+    fail "C200 stitch did not report the detected camera model"
+
+grep -q 'Open360 stitch: template gear360sm-c200.pto' <<< "$c200_output" ||
+    fail "C200 stitch did not select the C200 template"
+
+grep -q 'Open360 stitch: complete (5792x2896)' <<< "$c200_output" ||
+    fail "C200 stitch did not complete with validated dimensions"
+
+[[ -s "$C200_OUTPUT" ]] ||
+    fail "C200 stitch did not create the final panorama"
+
+all_logs="$(
+    find "$DATA_ROOT/logs" -type f -name 'stitch_*.log' |
+        wc -l
+)"
+[[ "$all_logs" == "3" ]] ||
+    fail "expected one failed, one R210 and one C200 stitch log"
+
+set +e
+OPEN360_TEST_CAMERA_MODEL= \
+    timeout --kill-after=2s 20s \
+    "$TEST_APP_ROOT/bin/open360-stitch" "$MISSING_MODEL_INPUT" \
+    > "$MISSING_MODEL_OUTPUT_FILE" 2>&1
+missing_model_status=$?
+set -e
+
+(( missing_model_status != 0 )) ||
+    fail "photograph with missing model metadata unexpectedly succeeded"
+
+missing_model_output="$(<"$MISSING_MODEL_OUTPUT_FILE")"
+
+grep -Fq \
+    'camera model metadata is missing; supported models: SM-C200, SM-R210' \
+    <<< "$missing_model_output" ||
+    fail "missing model metadata did not produce a useful error"
+
+[[ ! -e "$MISSING_MODEL_OUTPUT" ]] ||
+    fail "missing model metadata produced a panorama"
+
+set +e
+OPEN360_TEST_CAMERA_MODEL=SM-UNKNOWN \
+    timeout --kill-after=2s 20s \
+    "$TEST_APP_ROOT/bin/open360-stitch" "$UNSUPPORTED_MODEL_INPUT" \
+    > "$UNSUPPORTED_MODEL_OUTPUT_FILE" 2>&1
+unsupported_model_status=$?
+set -e
+
+(( unsupported_model_status != 0 )) ||
+    fail "unsupported camera model unexpectedly succeeded"
+
+unsupported_model_output="$(<"$UNSUPPORTED_MODEL_OUTPUT_FILE")"
+
+grep -Fq \
+    'unsupported camera model: SM-UNKNOWN; supported models: SM-C200, SM-R210' \
+    <<< "$unsupported_model_output" ||
+    fail "unsupported camera model did not produce a useful error"
+
+[[ ! -e "$UNSUPPORTED_MODEL_OUTPUT" ]] ||
+    fail "unsupported camera model produced a panorama"
+
+final_logs="$(
+    find "$DATA_ROOT/logs" -type f -name 'stitch_*.log' |
+        wc -l
+)"
+
+[[ "$final_logs" == "3" ]] ||
+    fail "rejected camera models unexpectedly created stitch logs"
 
 printf '%s\n' \
     'Open360 atomic-stitching smoke test: PASS' \

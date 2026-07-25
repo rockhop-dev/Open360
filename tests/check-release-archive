@@ -126,6 +126,7 @@ required_paths=(
     tests/smoke-user-install
     vendor/gear360pano/LICENSE
     vendor/gear360pano/gear360pano.sh
+    vendor/gear360pano/gear360sm-c200.pto
     vendor/gear360pano/gear360sm-r210.pto
 )
 

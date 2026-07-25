@@ -1,8 +1,9 @@
 # Open360
 
 Open360 is a Linux-native workflow for importing, verifying, stitching and
-viewing photographs from the Samsung Gear 360 SM-R210. It is developed and
-maintained by Rockhop.
+viewing photographs from Samsung Gear 360 cameras. The SM-R210 workflow is
+verified, while SM-C200 still-photo stitching is currently experimental.
+Open360 is developed and maintained by Rockhop.
 
 ## Release status
 
@@ -18,6 +19,7 @@ subsequent releases.
 - verifies new imports with SHA-256 before finalising them;
 - preserves camera originals unchanged;
 - stitches dual-fisheye JPEG photographs into equirectangular panoramas;
+- selects the calibrated SM-R210 or SM-C200 Hugin template from EXIF camera metadata;
 - isolates temporary stitching work and atomically finalises successful output;
 - generates thumbnails and a responsive, searchable Pannellum gallery;
 - serves only the generated gallery runtime, not originals or logs;
@@ -26,6 +28,8 @@ subsequent releases.
 ## Current scope
 
 Open360 currently targets **Linux and the Samsung Gear 360 SM-R210**.
+Experimental still-photo stitching support is also included for the SM-C200,
+but output quality has not yet been validated using genuine C200 photographs.
 
 Still photographs are the supported processing workflow. MP4 files are imported,
 verified and preserved in the originals archive, but 360-video stitching and

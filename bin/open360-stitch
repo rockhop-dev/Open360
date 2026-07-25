@@ -20,7 +20,8 @@ fi
 source "$SCRIPT_DIR/../lib/open360-common.sh" || exit 1
 
 STITCHER="$OPEN360_APP_ROOT/vendor/gear360pano/gear360pano.sh"
-TEMPLATE="$OPEN360_APP_ROOT/vendor/gear360pano/gear360sm-r210.pto"
+TEMPLATE_SM_C200="$OPEN360_APP_ROOT/vendor/gear360pano/gear360sm-c200.pto"
+TEMPLATE_SM_R210="$OPEN360_APP_ROOT/vendor/gear360pano/gear360sm-r210.pto"
 PANORAMAS_DIR="$OPEN360_PANORAMAS_DIR"
 LOG_DIR="$OPEN360_LOG_DIR"
 
@@ -130,9 +131,6 @@ input="$(readlink -f -- "$1")" ||
 [[ -x "$STITCHER" ]] ||
     die "stitcher not found or not executable: $STITCHER"
 
-[[ -f "$TEMPLATE" ]] ||
-    die "SM-R210 template not found: $TEMPLATE"
-
 command -v exiftool >/dev/null 2>&1 ||
     die "required command not found: exiftool"
 
@@ -143,6 +141,29 @@ case "${input,,}" in
         die "only JPEG photographs are currently supported"
         ;;
 esac
+
+camera_model="$(
+    exiftool -s -s -s -Model "$input" 2>/dev/null |
+        head -n 1
+)" || camera_model=""
+
+case "$camera_model" in
+    SM-C200)
+        template="$TEMPLATE_SM_C200"
+        ;;
+    SM-R210)
+        template="$TEMPLATE_SM_R210"
+        ;;
+    "")
+        die "camera model metadata is missing; supported models: SM-C200, SM-R210"
+        ;;
+    *)
+        die "unsupported camera model: $camera_model; supported models: SM-C200, SM-R210"
+        ;;
+esac
+
+[[ -f "$template" ]] ||
+    die "$camera_model template not found: $template"
 
 capture_date="$(basename "$(dirname "$input")")"
 
@@ -185,6 +206,8 @@ workspace="$(
 temporary_output="$workspace/${stem}_pano.jpg"
 
 echo "Open360 stitch: processing $filename"
+echo "Open360 stitch: camera model $camera_model"
+echo "Open360 stitch: template $(basename -- "$template")"
 echo "Open360 stitch: workspace $workspace"
 echo "Open360 stitch: log $job_log"
 
@@ -193,7 +216,7 @@ set +e
     -n \
     -o "$workspace" \
     "$input" \
-    "$TEMPLATE" \
+    "$template" \
     2>&1 | tee "$job_log"
 pipeline_status=("${PIPESTATUS[@]}")
 set -e

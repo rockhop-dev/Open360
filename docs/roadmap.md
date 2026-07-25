@@ -50,6 +50,15 @@ better priorities.
 - Record the final installed-camera acceptance result
 - Publish the first stable Linux source release
 
+## Post-v1.0 camera compatibility
+
+- Add explicit EXIF camera-model detection before stitching
+- Select separate calibrated templates for SM-R210 and SM-C200 photographs
+- Reject missing and unsupported camera-model metadata
+- Add automated R210 and C200 template-selection coverage
+- Validate SM-C200 output using genuine camera photographs
+- Keep the SM-R210 workflow as the verified hardware baseline
+
 ## v1.1 — Portable application core
 
 - Move portable orchestration out of platform-specific shell scripts

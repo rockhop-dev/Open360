@@ -1,7 +1,8 @@
 # Open360 Architecture
 
 Open360 provides a Linux-native workflow for importing, stitching and
-viewing photographs from the Samsung Gear 360 SM-R210.
+viewing photographs from Samsung Gear 360 cameras. The SM-R210 workflow is
+verified, while SM-C200 still-photo stitching is experimental.
 
 ## End-to-end workflow
 
@@ -72,8 +73,13 @@ Nothing is deleted from the camera.
 
 Wraps the vendored `gear360pano` stitcher.
 
-It selects the SM-R210 Hugin template and writes completed panoramas
-under the matching capture-date directory.
+It reads the camera model from the photograph's EXIF metadata and selects
+the corresponding calibrated Hugin template. SM-R210 photographs use
+`gear360sm-r210.pto`, while SM-C200 photographs use
+`gear360sm-c200.pto`. Missing or unsupported camera models are rejected
+rather than being stitched with an unsafe fallback template.
+
+Completed panoramas are written under the matching capture-date directory.
 
 Each photograph is processed inside a temporary workspace created beside
 its final panorama. The result is validated with ExifTool and moved into

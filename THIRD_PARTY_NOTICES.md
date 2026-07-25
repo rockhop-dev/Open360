@@ -15,7 +15,8 @@ respective licences.
 - Licence: MIT
 
 Open360 includes a locally patched copy of `gear360pano.sh` and the calibrated
-Samsung Gear 360 SM-R210 Hugin template. The complete upstream licence is at
+Samsung Gear 360 SM-C200 and SM-R210 Hugin templates. The complete upstream
+licence is at
 [`vendor/gear360pano/LICENSE`](vendor/gear360pano/LICENSE), and the local
 modifications are recorded in
 [`vendor/gear360pano/UPSTREAM.md`](vendor/gear360pano/UPSTREAM.md).

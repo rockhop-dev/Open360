@@ -132,5 +132,12 @@ new camera photograph
 → repeat run with no duplicate import or restitch
 ~~~
 
+For any release that changes camera-model detection, template selection or
+stitching behaviour, also test every available supported model.
+
+SM-C200 support must remain labelled experimental until a genuine C200
+photograph has been stitched and visually inspected. Record the source camera,
+input dimensions, selected template and result in `acceptance-tests.md`.
+
 Record the environment and result in the acceptance-test document before the
 final tag is published.

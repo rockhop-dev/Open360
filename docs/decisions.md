@@ -121,6 +121,43 @@ Upstream attribution and licence files must remain included.
 
 ---
 
+## Select stitching templates from EXIF camera metadata
+
+### Decision
+
+Read the photograph's EXIF `Model` value before stitching and explicitly
+select the corresponding vendored Hugin template.
+
+`SM-R210` uses `gear360sm-r210.pto`, while `SM-C200` uses
+`gear360sm-c200.pto`. Photographs with missing or unsupported model metadata
+are rejected.
+
+### Reason
+
+The calibrated templates are specific to each camera model. Silently using a
+default template for an unknown photograph could produce distorted or
+misaligned output while appearing to succeed.
+
+Explicit model handling preserves the verified SM-R210 workflow and allows
+SM-C200 still-photo support to be added without weakening validation.
+
+### Alternatives considered
+
+- continue hard-coding the SM-R210 template;
+- inherit `gear360pano`'s fallback to the SM-C200 template;
+- infer the camera model from image dimensions or filenames.
+
+### Consequence
+
+Support for any additional camera model requires an explicit model mapping,
+a suitable vendored template, automated selection tests and updated
+documentation.
+
+SM-C200 support remains experimental until output from genuine C200
+photographs has been visually validated.
+
+---
+
 ## Use GIO/GVFS for the first MTP implementation
 
 ### Decision

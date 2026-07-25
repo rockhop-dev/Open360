@@ -1,8 +1,11 @@
 # Installing Open360 on Linux
 
 Open360 currently targets Linux and the Samsung Gear 360 SM-R210. It can import
-directly from a connected camera through GIO/GVFS, or from an SD card or ordinary
-folder through the filesystem provider.
+directly from a connected SM-R210 through GIO/GVFS, or from an SD card or
+ordinary folder through the filesystem provider.
+
+Experimental SM-C200 still-photo stitching is also included. Direct C200 camera
+mounting and real-camera stitching quality have not yet been validated.
 
 ## Requirements
 

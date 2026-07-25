@@ -256,6 +256,7 @@ components=(
     "providers/linux-gvfs"
     "providers/filesystem"
     "vendor/gear360pano/gear360pano.sh"
+    "vendor/gear360pano/gear360sm-c200.pto"
     "vendor/gear360pano/gear360sm-r210.pto"
     "gallery/index.html"
     "gallery/jscss/open360.css"
